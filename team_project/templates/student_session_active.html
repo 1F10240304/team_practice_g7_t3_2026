@@ -82,8 +82,8 @@
 
         <!-- キャンセルやトラブル時のリンク -->
         <div class="mt-6">
-            <a href="#" class="text-gray-400 hover:text-red-500 text-sm underline font-medium transition">
-                トラブルが発生した場合
+            <a href="{% url 'student_release_request' help_request.pk %}" class="text-gray-400 hover:text-red-500 text-sm underline font-medium transition">
+                引き受けをキャンセルする（行けなくなったとき）
             </a>
         </div>
     </main>

@@ -42,6 +42,8 @@ urlpatterns = [
     # requests/ の下あたりに追加してください
     path("requests/<int:pk>/active/", views.student_session_active, name="student_session_active"),
     path("requests/<int:pk>/report/", views.student_review, name="student_review"),
+    path("requests/<int:pk>/release/", views.student_release_request, name="student_release_request"),
+    path("requests/<int:pk>/thanks/", views.student_thanks, name="student_thanks"),
     # 学生マイページの下あたりに追加
     path("mypage/student/gakuchika/", views.student_gakuchika, name="student_gakuchika"),
     # 高齢者ホームの下あたりに追加

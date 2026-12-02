@@ -39,6 +39,12 @@
     </section>
 
     <section class="mypage-card">
+      <h3>あなたの信頼実績</h3>
+      {% include "_student_stats.html" %}
+      <p class="profile-sub">この実績は、あなたに依頼する高齢者にも表示されます。直前キャンセルは、依頼の開始まで{{ stats.last_minute_hours }}時間を切ってからのキャンセルです。</p>
+    </section>
+
+    <section class="mypage-card">
       <h3>プロフィールを編集</h3>
       <form method="post" class="mypage-form">
         {% csrf_token %}

@@ -1,0 +1,121 @@
+{% load static %}
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>評価を送る | ここにいるよ</title>
+    <!-- Tailwind CSSの読み込み -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="{% static 'css/style.css' %}">
+</head>
+<body class="bg-blue-50 text-gray-800 font-sans antialiased min-h-screen flex flex-col">
+
+    <!-- ヘッダー -->
+    <header class="bg-white shadow-sm py-4 px-6 text-center border-b border-blue-100">
+        <h1 class="text-xl font-bold text-blue-500 tracking-wider">ここにいるよ</h1>
+    </header>
+
+    <!-- メインコンテンツ -->
+    <main class="flex-grow flex flex-col items-center p-6 w-full max-w-md mx-auto">
+
+        <!-- どの依頼の評価か -->
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-blue-100 w-full mb-6">
+            <p class="text-sm text-gray-500 font-bold">{{ help_request.start_at|date:"n/j（D）" }}　{{ help_request.area }}</p>
+            <p class="text-lg font-bold text-gray-800">{{ help_request.title }}</p>
+        </div>
+
+        {% if review %}
+            <!-- 【送信済み】評価を送ったあと -->
+            <div class="bg-white rounded-3xl p-6 shadow-md border-2 border-blue-100 w-full mb-8 text-center">
+                <div class="text-6xl mb-3">🌸</div>
+                <h2 class="text-2xl font-bold text-orange-600 mb-2">送信しました！</h2>
+                <p class="text-orange-400 text-xl mb-2">{% for i in "12345" %}{% if forloop.counter <= review.rating %}★{% else %}☆{% endif %}{% endfor %}</p>
+                <p class="text-gray-500 text-sm">
+                    {{ senior_profile.name|default:"依頼した方" }}さんにとって、活動の励みになります。
+                </p>
+            </div>
+        {% else %}
+            <!-- 【評価入力】星を選んで送る -->
+            <h2 class="text-2xl font-bold mb-2 text-gray-700 text-center">依頼してくれた方に評価を送る</h2>
+            <p class="text-gray-500 text-sm mb-6 text-center">
+                {{ senior_profile.name|default:"依頼した方" }}さんとの活動はいかがでしたか？
+            </p>
+
+            <div id="review-section" class="bg-white rounded-3xl p-6 shadow-md border-2 border-blue-100 w-full mb-8">
+                <form method="post" action="{% url 'student_thanks' help_request.pk %}">
+                    {% csrf_token %}
+
+                    <!-- 星マーク（5段階評価） -->
+                    <div class="star-rating" id="star-container">
+                        <span class="star" data-value="1">★</span>
+                        <span class="star" data-value="2">★</span>
+                        <span class="star" data-value="3">★</span>
+                        <span class="star" data-value="4">★</span>
+                        <span class="star" data-value="5">★</span>
+                    </div>
+                    <!-- 選んだ星の数（name="rating" でサーバーへ送る） -->
+                    {{ form.rating }}
+                    {% if form.rating.errors %}
+                        <p id="rating-error" class="text-red-600 font-bold text-sm text-center">{{ form.rating.errors.0 }}</p>
+                    {% else %}
+                        <p id="rating-error" class="text-red-600 font-bold text-sm text-center hidden">星をタップして評価を選んでください。</p>
+                    {% endif %}
+
+                    <!-- ひとこと（書かなくてもよい） -->
+                    <label for="{{ form.comment.id_for_label }}" class="block text-gray-700 font-bold mt-4 mb-2">ひとこと（書かなくても大丈夫です）</label>
+                    <textarea id="{{ form.comment.id_for_label }}" name="{{ form.comment.html_name }}" rows="3"
+                              class="w-full border-2 border-blue-100 rounded-xl p-4 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-200 transition text-gray-700">{{ form.comment.value|default:"" }}</textarea>
+
+                    <button type="submit" class="w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-4 rounded-full text-lg shadow-lg transition-transform transform hover:scale-105 mt-6">
+                        評価を送る
+                    </button>
+                </form>
+            </div>
+        {% endif %}
+
+        <a href="{% url 'student_home' %}?tab=accepted" class="text-gray-400 hover:text-gray-600 underline font-medium transition">
+            引き受けた依頼に戻る
+        </a>
+    </main>
+
+    {% if not review %}
+    <script>
+        const stars = document.querySelectorAll('.star');
+        const ratingInput = document.getElementById('{{ form.rating.id_for_label }}');
+        const ratingError = document.getElementById('rating-error');
+        const reviewForm = document.querySelector('#review-section form');
+
+        // 星を光らせる（value 以下の星を黄色にする）
+        function showStars(value) {
+            stars.forEach(s => {
+                s.classList.toggle('selected', parseInt(s.dataset.value) <= value);
+            });
+        }
+
+        // 星をタップした時の処理
+        stars.forEach(star => {
+            star.addEventListener('click', function() {
+                ratingInput.value = this.dataset.value;
+                showStars(parseInt(this.dataset.value));
+                ratingError.classList.add('hidden');
+            });
+        });
+
+        // エラーで戻ってきたときは、選んでいた星を光らせ直す
+        if (ratingInput.value) {
+            showStars(parseInt(ratingInput.value));
+        }
+
+        // 星が選ばれていないときは送らずに知らせる
+        reviewForm.addEventListener('submit', function(e) {
+            if (!ratingInput.value) {
+                e.preventDefault();
+                ratingError.classList.remove('hidden');
+            }
+        });
+    </script>
+    {% endif %}
+</body>
+</html>
