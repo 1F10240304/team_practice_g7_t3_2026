@@ -1,0 +1,78 @@
+{% load static %}
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>安心講習 | ここにいるよ</title>
+    <!-- Tailwind CSSの読み込み -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="{% static 'css/style.css' %}">
+    <link rel="stylesheet" href="{% static 'css/safety.css' %}">
+</head>
+<body class="bg-blue-50 text-gray-800 font-sans antialiased min-h-screen flex flex-col">
+
+    <header class="bg-white shadow-sm py-4 px-6 text-center border-b border-blue-100">
+        <h1 class="text-xl font-bold text-blue-500 tracking-wider">ここにいるよ</h1>
+    </header>
+
+    <main class="flex-grow flex flex-col items-center p-6 w-full max-w-md mx-auto">
+        <h2 class="text-2xl font-bold mb-2 text-gray-700 w-full text-left">🛡️ 安心講習</h2>
+        {% if profile.training_completed_at %}
+            <p class="w-full bg-green-50 border border-green-200 text-green-700 font-bold rounded-xl p-3 mb-4 text-sm">
+                {{ profile.training_completed_at|date:"Y年n月j日" }}に合格しています。いつでも読み直せます。
+            </p>
+        {% else %}
+            <p class="text-gray-500 text-sm mb-6 w-full">
+                高齢者の方と、あなた自身を守るためのルールです。読んだあと、確認クイズに全問正解すると依頼を引き受けられるようになります。
+            </p>
+        {% endif %}
+
+        <!-- 安心ルール -->
+        <section class="bg-white rounded-2xl p-5 shadow-sm border-2 border-green-200 w-full mb-6">
+            <h3 class="text-green-700 font-bold text-lg mb-3">安心ルール</h3>
+            <ul class="space-y-2">
+                {% for icon, rule in rules %}
+                    <li class="flex items-start gap-2 text-gray-700"><span>{{ icon }}</span><span>{{ rule }}</span></li>
+                {% endfor %}
+            </ul>
+            <h3 class="text-green-700 font-bold text-lg mt-5 mb-2">はじめは家の外から</h3>
+            <p class="text-gray-700 text-sm">
+                はじめのうちは、玄関先・外・公民館などの「家に入らない」依頼から始めます。活動を終えると、家の中の依頼も引き受けられるようになります。
+            </p>
+        </section>
+
+        <!-- 確認クイズ -->
+        <form method="post" class="w-full">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ next }}">
+            {% if has_wrong %}
+                <p class="bg-red-50 border-l-4 border-red-500 text-red-700 font-bold text-sm p-3 mb-4 rounded-r-lg">
+                    まちがえた問題があります。上のルールを読み直して、もう一度選んでください。
+                </p>
+            {% endif %}
+            {% for q in quiz %}
+                <fieldset class="quiz-question bg-white rounded-2xl p-5 shadow-sm border-2 border-blue-100 w-full mb-4{% if q.is_wrong %} is-wrong{% endif %}">
+                    <legend class="sr-only">問題{{ forloop.counter }}</legend>
+                    <p class="font-bold text-gray-800 mb-3">Q{{ forloop.counter }}. {{ q.question }}</p>
+                    {% for value, label in q.choices %}
+                        <label class="flex items-center gap-2 py-1 text-gray-700">
+                            <input type="radio" name="q{{ q.index }}" value="{{ value }}" required{% if q.selected == value %} checked{% endif %}>
+                            {{ label }}
+                        </label>
+                    {% endfor %}
+                </fieldset>
+            {% endfor %}
+            <button type="submit" class="w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-4 rounded-full text-lg shadow-lg mt-2">
+                答えを送る
+            </button>
+        </form>
+
+        <div class="mt-8">
+            <a href="{% url 'student_home' %}" class="text-gray-400 hover:text-gray-600 underline font-medium transition">ホームに戻る</a>
+        </div>
+    </main>
+
+</body>
+</html>

@@ -130,6 +130,18 @@
                         <div class="text-red-500 text-xs mt-1">{{ form.area.errors }}</div>
                     </div>
 
+                    <!-- 🚪 作業する場所（家の中の依頼は、活動に慣れた学生さんが伺う） -->
+                    <div>
+                        <p class="block text-sm font-bold text-orange-500 mb-1">🚪 {{ form.location_type.label }}</p>
+                        <p class="text-xs text-gray-400 mb-2">家の中でのお願いは、活動に慣れた学生さんが伺います。</p>
+                        <div class="text-lg text-gray-700 bg-gray-50 border-2 border-gray-200 rounded-xl p-3 w-full space-y-1">
+                            {% for radio in form.location_type %}
+                                <label class="flex items-center gap-2">{{ radio.tag }} {{ radio.choice_label }}</label>
+                            {% endfor %}
+                        </div>
+                        <div class="text-red-500 text-xs mt-1">{{ form.location_type.errors }}</div>
+                    </div>
+
                     <!-- 🏠 住所（引き受けた学生にだけ見せる） -->
                     <div>
                         <label for="{{ form.address.id_for_label }}" class="block text-sm font-bold text-orange-500 mb-1">

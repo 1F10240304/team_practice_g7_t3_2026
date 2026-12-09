@@ -2,7 +2,7 @@ from datetime import date, datetime, time, timedelta
 from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -11,13 +11,33 @@ from .views import _schedule_from_text
 
 User = get_user_model()
 
+# このファイルのテストは、安心・安全のしくみ（講習・学生証・家の中の依頼の解禁）より前からあるもの。
+# 学生は「準備が終わった学生」として作り、家の中の依頼もはじめから引き受けられるようにする。
+# 安心・安全のしくみ自体のテストは test_safety.py にある。
+_safety_override = override_settings(SAFETY_INDOOR_UNLOCK_DONE_COUNT=0)
+
+
+def setUpModule():
+    _safety_override.enable()
+
+
+def tearDownModule():
+    _safety_override.disable()
+
+
+def make_student(**kwargs):
+    """安心講習に合格して、学生証も確認済みの学生のプロフィールを作る"""
+    kwargs.setdefault("training_completed_at", timezone.now())
+    kwargs.setdefault("id_verified", True)
+    return StudentProfile.objects.create(**kwargs)
+
 
 class StudentMypageTests(TestCase):
     """学生マイページ"""
 
     def setUp(self):
         self.user = User.objects.create_user(username="student", password="pass")
-        StudentProfile.objects.create(user=self.user, name="山田太郎", university="東洋大学 3年")
+        make_student(user=self.user, name="山田太郎", university="東洋大学 3年")
         self.url = reverse("student_mypage")
         self.data = {
             "name": "山田太郎",
@@ -51,7 +71,7 @@ class StudentMypageTests(TestCase):
 
     def test_他のユーザーのプロフィールは表示されない(self):
         other = User.objects.create_user(username="other", password="pass")
-        StudentProfile.objects.create(user=other, name="別の学生", university="他大学")
+        make_student(user=other, name="別の学生", university="他大学")
         self.client.force_login(self.user)
         response = self.client.get(self.url)
         self.assertNotContains(response, "別の学生")
@@ -111,7 +131,7 @@ class MypageRedirectTests(TestCase):
 
     def test_学生は学生マイページへ(self):
         user = User.objects.create_user(username="student", password="pass")
-        StudentProfile.objects.create(user=user, name="山田", university="東洋大学")
+        make_student(user=user, name="山田", university="東洋大学")
         self.client.force_login(user)
         self.assertRedirects(self.client.get(reverse("mypage")), reverse("student_mypage"))
 
@@ -184,7 +204,7 @@ class SignupTests(TestCase):
 
     def test_ログイン済みで登録画面を開くとマイページへ(self):
         user = User.objects.create_user(username="taro", password="pass")
-        StudentProfile.objects.create(user=user, name="山田", university="東洋大学")
+        make_student(user=user, name="山田", university="東洋大学")
         self.client.force_login(user)
         for name in ["select_role", "student_signup", "senior_signup"]:
             self.assertRedirects(self.client.get(reverse(name)), reverse("mypage"),
@@ -196,7 +216,7 @@ class HomeTests(TestCase):
 
     def setUp(self):
         self.student = User.objects.create_user(username="student", password="pass")
-        StudentProfile.objects.create(user=self.student, name="山田太郎", university="東洋大学")
+        make_student(user=self.student, name="山田太郎", university="東洋大学")
         self.senior = User.objects.create_user(username="senior", password="pass")
         SeniorProfile.objects.create(user=self.senior, name="佐藤一郎", area="北区")
 
@@ -248,7 +268,7 @@ class StudentHomeRequestTests(TestCase):
 
     def setUp(self):
         user = User.objects.create_user(username="student", password="pass")
-        StudentProfile.objects.create(user=user, name="山田", university="東洋大学")
+        make_student(user=user, name="山田", university="東洋大学")
         self.client.force_login(user)
         start = timezone.now()
         end = start + timedelta(hours=1)
@@ -294,7 +314,7 @@ class LoginLogoutTests(TestCase):
 
     def setUp(self):
         self.user = User.objects.create_user(username="taro", password="pass")
-        StudentProfile.objects.create(user=self.user, name="山田", university="東洋大学")
+        make_student(user=self.user, name="山田", university="東洋大学")
 
     def test_ログイン画面から登録画面へ行ける(self):
         response = self.client.get(reverse("login"))
@@ -376,7 +396,7 @@ class AcceptRequestTests(TestCase):
 
     def setUp(self):
         self.student = User.objects.create_user(username="student", password="pass")
-        StudentProfile.objects.create(user=self.student, name="山田", university="東洋大学")
+        make_student(user=self.student, name="山田", university="東洋大学")
         self.senior = User.objects.create_user(username="senior", password="pass")
         SeniorProfile.objects.create(user=self.senior, name="佐藤", area="北区")
         start = timezone.now()
@@ -458,9 +478,9 @@ class StudentAcceptedRequestsTests(TestCase):
 
     def setUp(self):
         self.student = User.objects.create_user(username="student", password="pass")
-        StudentProfile.objects.create(user=self.student, name="山田", university="東洋大学")
+        make_student(user=self.student, name="山田", university="東洋大学")
         self.other = User.objects.create_user(username="other", password="pass")
-        StudentProfile.objects.create(user=self.other, name="鈴木", university="他大学")
+        make_student(user=self.other, name="鈴木", university="他大学")
         self.senior = User.objects.create_user(username="senior", password="pass")
         SeniorProfile.objects.create(user=self.senior, name="佐藤", area="北区")
         start = timezone.now()
@@ -551,9 +571,9 @@ class CompleteRequestTests(TestCase):
 
     def setUp(self):
         self.student = User.objects.create_user(username="student", password="pass")
-        StudentProfile.objects.create(user=self.student, name="山田", university="東洋大学")
+        make_student(user=self.student, name="山田", university="東洋大学")
         self.other = User.objects.create_user(username="other", password="pass")
-        StudentProfile.objects.create(user=self.other, name="鈴木", university="他大学")
+        make_student(user=self.other, name="鈴木", university="他大学")
         start = timezone.now()
         end = start + timedelta(hours=1)
         self.help_request = HelpRequest.objects.create(
@@ -624,7 +644,7 @@ class StudentRequestDetailTests(TestCase):
 
     def setUp(self):
         self.student = User.objects.create_user(username="student", password="pass")
-        StudentProfile.objects.create(user=self.student, name="山田太郎", university="東洋大学")
+        make_student(user=self.student, name="山田太郎", university="東洋大学")
         senior = User.objects.create_user(username="senior", password="pass")
         SeniorProfile.objects.create(user=senior, name="佐藤花子", area="東京都北区")
         start = timezone.now() + timedelta(days=1)
@@ -670,7 +690,7 @@ class ElderlyRequestFlowTests(TestCase):
         self.senior = User.objects.create_user(username="senior", password="pass")
         SeniorProfile.objects.create(user=self.senior, name="佐藤一郎", area="東京都北区")
         self.student = User.objects.create_user(username="student", password="pass")
-        StudentProfile.objects.create(user=self.student, name="山田太郎", university="東洋大学")
+        make_student(user=self.student, name="山田太郎", university="東洋大学")
         self.save_data = {
             "title": "電球の交換をお願いしたいです", "area": "東京都北区",
             "address": "東京都北区赤羽台1-2-3 ひまわり荘101",
@@ -853,9 +873,9 @@ class StudentReportTests(TestCase):
 
     def setUp(self):
         self.student = User.objects.create_user(username="student", password="pass")
-        StudentProfile.objects.create(user=self.student, name="山田太郎", university="東洋大学")
+        make_student(user=self.student, name="山田太郎", university="東洋大学")
         self.other = User.objects.create_user(username="other", password="pass")
-        StudentProfile.objects.create(user=self.other, name="鈴木", university="他大学")
+        make_student(user=self.other, name="鈴木", university="他大学")
         self.senior = User.objects.create_user(username="senior", password="pass")
         SeniorProfile.objects.create(user=self.senior, name="佐藤花子", area="東京都北区")
         start = timezone.now()
@@ -872,7 +892,7 @@ class StudentReportTests(TestCase):
         self.assertNotContains(response, f'action="{reverse("student_mypage")}"')
 
     def test_送ると学びメモが保存されて依頼が完了になる(self):
-        response = self.client.post(self.url, {"learning_memo": "昔の商店街の話を聞きました"})
+        response = self.client.post(self.url, {"level": "safe", "learning_memo": "昔の商店街の話を聞きました"})
         self.assertRedirects(response, reverse("student_home"))
         self.help_request.refresh_from_db()
         self.assertEqual(self.help_request.learning_memo, "昔の商店街の話を聞きました")
@@ -880,18 +900,18 @@ class StudentReportTests(TestCase):
         self.assertTrue(TalkTheme.objects.filter(help_request=self.help_request).exists())
 
     def test_プロフィールは書き換わらない(self):
-        self.client.post(self.url, {"learning_memo": "学びました"})
+        self.client.post(self.url, {"level": "safe", "learning_memo": "学びました"})
         self.assertEqual(StudentProfile.objects.get(user=self.student).name, "山田太郎")
 
     def test_空のままでは送れない(self):
-        response = self.client.post(self.url, {"learning_memo": "  "})
+        response = self.client.post(self.url, {"level": "safe", "learning_memo": "  "})
         self.assertContains(response, "ひとこと書いてください")
         self.help_request.refresh_from_db()
         self.assertEqual(self.help_request.status, HelpRequest.Status.ACCEPTED)
 
     def test_完了後も学びメモを書き直せる(self):
-        self.client.post(self.url, {"learning_memo": "最初のメモ"})
-        self.client.post(self.url, {"learning_memo": "書き直したメモ"})
+        self.client.post(self.url, {"level": "safe", "learning_memo": "最初のメモ"})
+        self.client.post(self.url, {"level": "safe", "learning_memo": "書き直したメモ"})
         self.help_request.refresh_from_db()
         self.assertEqual(self.help_request.learning_memo, "書き直したメモ")
         self.assertEqual(self.help_request.status, HelpRequest.Status.DONE)
@@ -900,7 +920,7 @@ class StudentReportTests(TestCase):
     def test_他の学生の依頼は報告できない(self):
         self.client.force_login(self.other)
         self.assertEqual(self.client.get(self.url).status_code, 404)
-        self.assertEqual(self.client.post(self.url, {"learning_memo": "x"}).status_code, 404)
+        self.assertEqual(self.client.post(self.url, {"level": "safe", "learning_memo": "x"}).status_code, 404)
 
     def test_引き受けていない依頼は報告できない(self):
         HelpRequest.objects.filter(pk=self.help_request.pk).update(
@@ -925,9 +945,9 @@ class StudentFlowTests(TestCase):
 
     def setUp(self):
         self.student = User.objects.create_user(username="student", password="pass")
-        StudentProfile.objects.create(user=self.student, name="山田太郎", university="東洋大学")
+        make_student(user=self.student, name="山田太郎", university="東洋大学")
         self.other = User.objects.create_user(username="other", password="pass")
-        StudentProfile.objects.create(user=self.other, name="鈴木", university="他大学")
+        make_student(user=self.other, name="鈴木", university="他大学")
         self.senior = User.objects.create_user(username="senior", password="pass")
         SeniorProfile.objects.create(user=self.senior, name="佐藤花子", area="東京都北区")
         start = timezone.now()
@@ -1008,9 +1028,9 @@ class StudentReleaseRequestTests(TestCase):
 
     def setUp(self):
         self.student = User.objects.create_user(username="student", password="pass")
-        StudentProfile.objects.create(user=self.student, name="山田太郎", university="東洋大学")
+        make_student(user=self.student, name="山田太郎", university="東洋大学")
         self.other = User.objects.create_user(username="other", password="pass")
-        StudentProfile.objects.create(user=self.other, name="鈴木", university="他大学")
+        make_student(user=self.other, name="鈴木", university="他大学")
         self.senior = User.objects.create_user(username="senior", password="pass")
         SeniorProfile.objects.create(user=self.senior, name="佐藤花子", area="東京都北区")
         start = timezone.now() + timedelta(days=1)
@@ -1136,9 +1156,9 @@ class StudentThanksTests(TestCase):
 
     def setUp(self):
         self.student = User.objects.create_user(username="student", password="pass")
-        StudentProfile.objects.create(user=self.student, name="山田太郎", university="東洋大学")
+        make_student(user=self.student, name="山田太郎", university="東洋大学")
         self.other = User.objects.create_user(username="other", password="pass")
-        StudentProfile.objects.create(user=self.other, name="鈴木", university="他大学")
+        make_student(user=self.other, name="鈴木", university="他大学")
         self.senior = User.objects.create_user(username="senior", password="pass")
         SeniorProfile.objects.create(user=self.senior, name="佐藤花子", area="東京都北区")
         start = timezone.now()
@@ -1234,9 +1254,9 @@ class StudentReliabilityTests(TestCase):
 
     def setUp(self):
         self.student = User.objects.create_user(username="student", password="pass")
-        StudentProfile.objects.create(user=self.student, name="山田太郎", university="東洋大学")
+        make_student(user=self.student, name="山田太郎", university="東洋大学")
         self.other = User.objects.create_user(username="other", password="pass")
-        StudentProfile.objects.create(user=self.other, name="鈴木", university="他大学")
+        make_student(user=self.other, name="鈴木", university="他大学")
         self.senior = User.objects.create_user(username="senior", password="pass")
         SeniorProfile.objects.create(user=self.senior, name="佐藤花子", area="東京都北区")
 
@@ -1442,7 +1462,7 @@ class PageAccessTests(TestCase):
         self.senior = User.objects.create_user(username="senior", password="pass")
         SeniorProfile.objects.create(user=self.senior, name="佐藤一郎", area="東京都北区")
         self.student = User.objects.create_user(username="student", password="pass")
-        StudentProfile.objects.create(user=self.student, name="山田太郎", university="東洋大学")
+        make_student(user=self.student, name="山田太郎", university="東洋大学")
 
     def _all_urls(self):
         urls = [reverse(name) for name in self.SENIOR_PAGES + self.STUDENT_PAGES]
@@ -1500,7 +1520,7 @@ class ElderlyReviewTests(TestCase):
         self.senior = User.objects.create_user(username="senior", password="pass")
         SeniorProfile.objects.create(user=self.senior, name="佐藤一郎", area="東京都北区")
         self.student = User.objects.create_user(username="student", password="pass")
-        StudentProfile.objects.create(user=self.student, name="山田太郎", university="東洋大学")
+        make_student(user=self.student, name="山田太郎", university="東洋大学")
         start = timezone.now() + timedelta(days=1)
         self.help_request = HelpRequest.objects.create(
             title="電球の交換をお願いしたいです", area="東京都北区",
@@ -1598,7 +1618,7 @@ class ElderlyRequestManageTests(TestCase):
         self.senior = User.objects.create_user(username="senior", password="pass")
         SeniorProfile.objects.create(user=self.senior, name="佐藤一郎", area="東京都北区")
         self.student = User.objects.create_user(username="student", password="pass")
-        StudentProfile.objects.create(user=self.student, name="山田太郎", university="東洋大学")
+        make_student(user=self.student, name="山田太郎", university="東洋大学")
         self.other = User.objects.create_user(username="other", password="pass")
         SeniorProfile.objects.create(user=self.other, name="鈴木花子", area="東京都北区")
         self.client.force_login(self.senior)
@@ -1775,7 +1795,7 @@ class LiveUpdateTests(TestCase):
         self.senior = User.objects.create_user(username="senior", password="pass")
         SeniorProfile.objects.create(user=self.senior, name="佐藤一郎", area="東京都北区")
         self.student = User.objects.create_user(username="student", password="pass")
-        StudentProfile.objects.create(user=self.student, name="山田太郎", university="東洋大学")
+        make_student(user=self.student, name="山田太郎", university="東洋大学")
         start = timezone.now()
         self.help_request = HelpRequest.objects.create(
             title="電球の交換", area="東京都北区", start_at=start,
@@ -1857,7 +1877,7 @@ class ExpiredRequestTests(TestCase):
         self.senior = User.objects.create_user(username="senior", password="pass")
         SeniorProfile.objects.create(user=self.senior, name="佐藤一郎", area="東京都北区")
         self.student = User.objects.create_user(username="student", password="pass")
-        StudentProfile.objects.create(user=self.student, name="山田太郎", university="東洋大学")
+        make_student(user=self.student, name="山田太郎", university="東洋大学")
         now = timezone.now()
         # 昨日の依頼（募集中のまま時間が過ぎた）
         self.expired = HelpRequest.objects.create(
@@ -1987,9 +2007,9 @@ class ChatTests(TestCase):
         self.senior = User.objects.create_user(username="senior", password="pass")
         SeniorProfile.objects.create(user=self.senior, name="佐藤花子", area="東京都北区")
         self.student = User.objects.create_user(username="student", password="pass")
-        StudentProfile.objects.create(user=self.student, name="山田太郎", university="東洋大学")
+        make_student(user=self.student, name="山田太郎", university="東洋大学")
         self.other = User.objects.create_user(username="other", password="pass")
-        StudentProfile.objects.create(user=self.other, name="鈴木", university="他大学")
+        make_student(user=self.other, name="鈴木", university="他大学")
         start = timezone.now()
         self.help_request = HelpRequest.objects.create(
             title="電球の交換をお願いしたいです", area="東京都北区", requester=self.senior,

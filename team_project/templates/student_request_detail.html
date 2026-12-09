@@ -45,6 +45,18 @@
                     <p class="text-lg font-medium text-gray-700">🗓️ {{ help_request.start_at|date:"n月j日（D） H:i" }} 〜 {{ help_request.end_at|date:"H:i" }}</p>
                 </div>
 
+                <div>
+                    <h4 class="text-sm font-bold text-gray-400 mb-1">作業する場所</h4>
+                    <p class="text-lg font-medium text-gray-700">{% if help_request.is_indoor %}🏠{% else %}🚪{% endif %} {{ help_request.get_location_type_display }}</p>
+                </div>
+
+                {% if caution_count %}
+                    <div class="bg-yellow-50 p-4 rounded-2xl border border-yellow-200">
+                        <p class="text-yellow-800 font-bold text-sm">⚠️ 前に伺った学生から「配慮が必要」という報告があります</p>
+                        <p class="text-yellow-700 text-xs mt-1">安心ルールを守り、気になることがあればすぐに中断してください。</p>
+                    </div>
+                {% endif %}
+
                 <!-- 互酬性（トークテーマ）のアピール -->
                 <div class="bg-orange-50 p-4 rounded-2xl border border-orange-100 mt-6">
                     <p class="text-orange-600 font-bold text-sm mb-2">💡 作業後のトークテーマ候補</p>
@@ -67,6 +79,17 @@
                 <span>🤝</span> この依頼を引き受ける
             </button>
         </form>
+        {% elif block %}
+        <div class="w-full bg-white rounded-2xl p-5 border-2 border-yellow-200 text-center">
+            <p class="text-gray-700 font-bold mb-3">🔒 {{ block_message }}</p>
+            {% if block == "training" %}
+                <a href="{% url 'student_training' %}?next={{ request.path|urlencode }}" class="inline-block bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 px-6 rounded-full">安心講習を受ける</a>
+            {% elif block == "id" %}
+                <a href="{% url 'student_mypage' %}" class="inline-block bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 px-6 rounded-full">学生証を登録する</a>
+            {% endif %}
+        </div>
+        {% elif is_open %}
+        <p class="w-full text-center text-gray-500 font-bold py-4">この依頼は引き受けられません</p>
         {% else %}
         <p class="w-full text-center text-gray-500 font-bold py-4">この依頼はすでに引き受けられています</p>
         {% endif %}
