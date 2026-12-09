@@ -6,7 +6,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import ChatMessage, HelpRequest, Review, SeniorProfile, StudentProfile, TalkTheme
+from .models import Cancellation, ChatMessage, HelpRequest, Review, SeniorProfile, StudentProfile, TalkTheme
 from .views import _schedule_from_text
 
 User = get_user_model()
@@ -1021,6 +1021,435 @@ class StudentFlowTests(TestCase):
         self.assertEqual(response.context["done_count"], 0)
         self.assertContains(response, "まだ完了した活動がありません")
         self.assertNotContains(response, "買い物をお願いしたいです")
+
+
+class StudentReleaseRequestTests(TestCase):
+    """学生の引き受けのキャンセル: 依頼は募集中に戻る"""
+
+    def setUp(self):
+        self.student = User.objects.create_user(username="student", password="pass")
+        make_student(user=self.student, name="山田太郎", university="東洋大学")
+        self.other = User.objects.create_user(username="other", password="pass")
+        make_student(user=self.other, name="鈴木", university="他大学")
+        self.senior = User.objects.create_user(username="senior", password="pass")
+        SeniorProfile.objects.create(user=self.senior, name="佐藤花子", area="東京都北区")
+        start = timezone.now() + timedelta(days=1)
+        self.help_request = HelpRequest.objects.create(
+            title="電球の交換をお願いしたいです", area="東京都北区", requester=self.senior,
+            start_at=start, end_at=start + timedelta(hours=2),
+            status=HelpRequest.Status.ACCEPTED, helper=self.student)
+        self.url = reverse("student_release_request", args=[self.help_request.pk])
+        self.client.force_login(self.student)
+
+    def test_確認画面が出てまだキャンセルされない(self):
+        response = self.client.get(self.url)
+        self.assertContains(response, "電球の交換をお願いしたいです")
+        self.assertContains(response, "募集中に戻り")
+        self.help_request.refresh_from_db()
+        self.assertEqual(self.help_request.status, HelpRequest.Status.ACCEPTED)
+
+    def test_キャンセルすると依頼は募集中に戻る(self):
+        response = self.client.post(self.url)
+        self.assertRedirects(response, reverse("student_home"))
+        self.help_request.refresh_from_db()
+        self.assertEqual(self.help_request.status, HelpRequest.Status.OPEN)
+        self.assertIsNone(self.help_request.helper)
+        self.assertEqual(self.help_request.requester, self.senior)
+
+    def test_キャンセルした依頼は他の学生が引き受けられる(self):
+        self.client.post(self.url)
+        self.assertContains(self.client.get(reverse("student_home")), "電球の交換をお願いしたいです")
+        self.client.force_login(self.other)
+        self.client.post(reverse("accept_request", args=[self.help_request.pk]))
+        self.help_request.refresh_from_db()
+        self.assertEqual(self.help_request.helper, self.other)
+
+    def test_キャンセルするとチャットの履歴が消える(self):
+        ChatMessage.objects.create(help_request=self.help_request, sender=self.student, text="こんにちは")
+        ChatMessage.objects.create(help_request=self.help_request, sender=self.senior, text="お願いします")
+        self.client.post(self.url)
+        self.assertFalse(ChatMessage.objects.filter(help_request=self.help_request).exists())
+
+    def test_キャンセルしたことが画面に出る(self):
+        response = self.client.post(self.url, follow=True)
+        self.assertContains(response, "引き受けをキャンセルしました")
+
+    def test_他の学生はキャンセルできない(self):
+        self.client.force_login(self.other)
+        self.client.post(self.url)
+        self.help_request.refresh_from_db()
+        self.assertEqual(self.help_request.status, HelpRequest.Status.ACCEPTED)
+        self.assertEqual(self.help_request.helper, self.student)
+
+    def test_完了した依頼はキャンセルできない(self):
+        HelpRequest.objects.filter(pk=self.help_request.pk).update(status=HelpRequest.Status.DONE)
+        self.client.post(self.url)
+        self.help_request.refresh_from_db()
+        self.assertEqual(self.help_request.status, HelpRequest.Status.DONE)
+        self.assertEqual(self.help_request.helper, self.student)
+
+    def test_2回押しても壊れない(self):
+        self.client.post(self.url)
+        response = self.client.post(self.url, follow=True)
+        self.assertContains(response, "すでにキャンセル済み")
+        self.help_request.refresh_from_db()
+        self.assertEqual(self.help_request.status, HelpRequest.Status.OPEN)
+
+    def test_高齢者は開けない(self):
+        self.client.force_login(self.senior)
+        self.assertRedirects(self.client.post(self.url), reverse("home"), target_status_code=302)
+        self.help_request.refresh_from_db()
+        self.assertEqual(self.help_request.status, HelpRequest.Status.ACCEPTED)
+
+    def test_ログインしていないとログイン画面へ(self):
+        self.client.logout()
+        self.assertEqual(self.client.post(self.url).status_code, 302)
+        self.help_request.refresh_from_db()
+        self.assertEqual(self.help_request.status, HelpRequest.Status.ACCEPTED)
+
+    def test_活動中の画面と引き受けた依頼の一覧からキャンセルへ行ける(self):
+        active = self.client.get(reverse("student_session_active", args=[self.help_request.pk]))
+        self.assertContains(active, f'href="{self.url}"')
+        accepted = self.client.get(reverse("student_home"), {"tab": "accepted"})
+        self.assertContains(accepted, f'href="{self.url}"')
+
+    def test_キャンセルすると高齢者に知らせる(self):
+        self.client.post(self.url)
+        self.help_request.refresh_from_db()
+        self.assertIsNotNone(self.help_request.helper_released_at)
+        self.client.force_login(self.senior)
+        notice = "引き受けた学生がキャンセルしました"
+        self.assertContains(self.client.get(reverse("elderly_home")), notice)
+        self.assertContains(self.client.get(reverse("my_requests")), notice)
+        self.assertContains(
+            self.client.get(reverse("elderly_request_status", args=[self.help_request.pk])), notice)
+
+    def test_キャンセルしていない依頼には知らせが出ない(self):
+        self.client.force_login(self.senior)
+        self.assertNotContains(self.client.get(reverse("elderly_home")), "キャンセルしました")
+        HelpRequest.objects.filter(pk=self.help_request.pk).update(
+            status=HelpRequest.Status.OPEN, helper=None)
+        self.assertNotContains(self.client.get(reverse("elderly_home")), "キャンセルしました")
+
+    def test_ほかの学生が引き受けると知らせは消える(self):
+        self.client.post(self.url)
+        self.client.force_login(self.other)
+        self.client.post(reverse("accept_request", args=[self.help_request.pk]))
+        self.help_request.refresh_from_db()
+        self.assertIsNone(self.help_request.helper_released_at)
+        self.client.force_login(self.senior)
+        self.assertNotContains(self.client.get(reverse("elderly_home")), "キャンセルしました")
+        self.assertContains(self.client.get(reverse("elderly_home")), "来てくれます")
+
+    def test_キャンセルで高齢者の画面が自動更新される(self):
+        self.client.force_login(self.senior)
+        before = self.client.get(reverse("live_version", args=["senior"])).json()
+        self.client.force_login(self.student)
+        self.client.post(self.url)
+        self.client.force_login(self.senior)
+        after = self.client.get(reverse("live_version", args=["senior"])).json()
+        self.assertNotEqual(before, after)
+
+
+class StudentThanksTests(TestCase):
+    """学生から高齢者への評価（ありがとう）"""
+
+    def setUp(self):
+        self.student = User.objects.create_user(username="student", password="pass")
+        make_student(user=self.student, name="山田太郎", university="東洋大学")
+        self.other = User.objects.create_user(username="other", password="pass")
+        make_student(user=self.other, name="鈴木", university="他大学")
+        self.senior = User.objects.create_user(username="senior", password="pass")
+        SeniorProfile.objects.create(user=self.senior, name="佐藤花子", area="東京都北区")
+        start = timezone.now()
+        end = start + timedelta(hours=2)
+        self.done = HelpRequest.objects.create(
+            title="電球の交換をお願いしたいです", area="東京都北区", requester=self.senior,
+            start_at=start, end_at=end, status=HelpRequest.Status.DONE, helper=self.student)
+        self.active = HelpRequest.objects.create(
+            title="買い物をお願いしたいです", area="東京都北区", requester=self.senior,
+            start_at=start, end_at=end, status=HelpRequest.Status.ACCEPTED, helper=self.student)
+        self.url = reverse("student_thanks", args=[self.done.pk])
+        self.client.force_login(self.student)
+
+    def test_評価の画面が出る(self):
+        response = self.client.get(self.url)
+        self.assertContains(response, "電球の交換をお願いしたいです")
+        self.assertContains(response, "佐藤花子")
+        self.assertContains(response, f'action="{self.url}"')
+
+    def test_星を選んで送ると保存される(self):
+        response = self.client.post(self.url, {"rating": "4", "comment": "ありがとうございました"})
+        self.assertRedirects(response, self.url)
+        review = Review.objects.get(help_request=self.done, reviewer=self.student)
+        self.assertEqual(review.rating, 4)
+        self.assertEqual(review.comment, "ありがとうございました")
+        self.assertContains(self.client.get(self.url), "送信しました")
+
+    def test_ひとことは書かなくてもよい(self):
+        self.client.post(self.url, {"rating": "5"})
+        self.assertEqual(Review.objects.get(reviewer=self.student).comment, "")
+
+    def test_星を選ばないと送れない(self):
+        response = self.client.post(self.url, {"comment": "x"})
+        self.assertContains(response, "星をタップして評価を選んでください")
+        self.assertFalse(Review.objects.exists())
+
+    def test_星は1から5だけ(self):
+        for value in ("0", "6"):
+            self.client.post(self.url, {"rating": value})
+        self.assertFalse(Review.objects.exists())
+
+    def test_2回目は保存されない(self):
+        self.client.post(self.url, {"rating": "5"})
+        self.client.post(self.url, {"rating": "1"})
+        self.assertEqual(Review.objects.filter(reviewer=self.student).count(), 1)
+        self.assertEqual(Review.objects.get(reviewer=self.student).rating, 5)
+
+    def test_完了していない依頼は評価できない(self):
+        url = reverse("student_thanks", args=[self.active.pk])
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.post(url, {"rating": "5"}).status_code, 404)
+        self.assertFalse(Review.objects.exists())
+
+    def test_他の学生の依頼は評価できない(self):
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.post(self.url, {"rating": "5"}).status_code, 404)
+        self.assertFalse(Review.objects.exists())
+
+    def test_高齢者は開けない(self):
+        self.client.force_login(self.senior)
+        self.assertRedirects(self.client.get(self.url), reverse("home"), target_status_code=302)
+
+    def test_ログインしていないとログイン画面へ(self):
+        self.client.logout()
+        self.assertEqual(self.client.get(self.url).status_code, 302)
+
+    def test_引き受けた依頼の一覧から評価へ行ける(self):
+        response = self.client.get(reverse("student_home"), {"tab": "accepted"})
+        self.assertContains(response, f'href="{self.url}"')
+        self.assertContains(response, "高齢者に評価を送る")
+
+    def test_送ったあとは一覧に送信済みと出る(self):
+        self.client.post(self.url, {"rating": "5"})
+        response = self.client.get(reverse("student_home"), {"tab": "accepted"})
+        self.assertContains(response, "評価を送りました")
+        self.assertNotContains(response, "高齢者に評価を送る")
+
+    def test_学生の評価はガクチカのありがとうに数えない(self):
+        self.client.post(self.url, {"rating": "5"})
+        response = self.client.get(reverse("student_gakuchika"))
+        self.assertEqual(response.context["total_stars"], 0)
+
+    def test_高齢者の評価の画面は学生の評価の影響を受けない(self):
+        self.client.post(self.url, {"rating": "5"})
+        self.client.force_login(self.senior)
+        response = self.client.get(reverse("elderly_review", args=[self.done.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.context["review"])
+
+
+class StudentReliabilityTests(TestCase):
+    """学生のキャンセル率・直前キャンセルの回数（学生本人にも高齢者にも見える）"""
+
+    def setUp(self):
+        self.student = User.objects.create_user(username="student", password="pass")
+        make_student(user=self.student, name="山田太郎", university="東洋大学")
+        self.other = User.objects.create_user(username="other", password="pass")
+        make_student(user=self.other, name="鈴木", university="他大学")
+        self.senior = User.objects.create_user(username="senior", password="pass")
+        SeniorProfile.objects.create(user=self.senior, name="佐藤花子", area="東京都北区")
+
+    def _request(self, hours_from_now=72, status=HelpRequest.Status.ACCEPTED, helper="student", title="電球の交換"):
+        start = timezone.now() + timedelta(hours=hours_from_now)
+        return HelpRequest.objects.create(
+            title=title, area="東京都北区", requester=self.senior,
+            start_at=start, end_at=start + timedelta(hours=2),
+            status=status, helper=getattr(self, helper) if helper else None)
+
+    def _release(self, help_request):
+        self.client.force_login(self.student)
+        return self.client.post(reverse("student_release_request", args=[help_request.pk]))
+
+    def _stats(self):
+        self.client.force_login(self.student)
+        return self.client.get(reverse("student_mypage")).context["stats"]
+
+    # ---- 記録される
+    def test_キャンセルすると記録が残る(self):
+        help_request = self._request()
+        self._release(help_request)
+        cancellation = Cancellation.objects.get()
+        self.assertEqual(cancellation.student, self.student)
+        self.assertEqual(cancellation.help_request, help_request)
+
+    def test_開始まで24時間以内は直前キャンセル(self):
+        self._release(self._request(hours_from_now=23))
+        self.assertTrue(Cancellation.objects.get().is_last_minute)
+
+    def test_開始まで24時間より前は直前キャンセルではない(self):
+        self._release(self._request(hours_from_now=25))
+        self.assertFalse(Cancellation.objects.get().is_last_minute)
+
+    def test_もう始まっている依頼のキャンセルも直前キャンセル(self):
+        self._release(self._request(hours_from_now=-1))
+        self.assertTrue(Cancellation.objects.get().is_last_minute)
+
+    def test_キャンセルできなかったときは記録されない(self):
+        done = self._request(status=HelpRequest.Status.DONE)
+        self._release(done)
+        other_students = self._request(helper="other")
+        self._release(other_students)
+        self.assertFalse(Cancellation.objects.exists())
+
+    def test_2回押しても1回しか記録されない(self):
+        help_request = self._request()
+        self._release(help_request)
+        self._release(help_request)
+        self.assertEqual(Cancellation.objects.count(), 1)
+
+    def test_依頼が消えてもキャンセルの記録は残る(self):
+        help_request = self._request()
+        self._release(help_request)
+        help_request.delete()
+        self.assertEqual(Cancellation.objects.filter(student=self.student).count(), 1)
+
+    # ---- 数え方
+    def test_実績がないときは割合を出さない(self):
+        stats = self._stats()
+        self.assertEqual(stats["resolved_count"], 0)
+        self.assertIsNone(stats["cancel_rate"])
+        self.assertEqual(stats["last_minute_count"], 0)
+
+    def test_キャンセル率は完了とキャンセルの合計で割る(self):
+        for _ in range(3):
+            self._request(status=HelpRequest.Status.DONE)
+        self._release(self._request(hours_from_now=72))
+        stats = self._stats()
+        self.assertEqual(stats["done_count"], 3)
+        self.assertEqual(stats["canceled_count"], 1)
+        self.assertEqual(stats["cancel_rate"], 25)
+        self.assertEqual(stats["last_minute_count"], 0)
+
+    def test_引き受け中の依頼は割合に数えない(self):
+        self._request(status=HelpRequest.Status.DONE)
+        self._request(status=HelpRequest.Status.ACCEPTED)
+        stats = self._stats()
+        self.assertEqual(stats["resolved_count"], 1)
+        self.assertEqual(stats["cancel_rate"], 0)
+
+    def test_直前キャンセルの回数が増える(self):
+        self._release(self._request(hours_from_now=2))
+        self._release(self._request(hours_from_now=5))
+        self._release(self._request(hours_from_now=100))
+        stats = self._stats()
+        self.assertEqual(stats["canceled_count"], 3)
+        self.assertEqual(stats["last_minute_count"], 2)
+        self.assertEqual(stats["cancel_rate"], 100)
+
+    def test_キャンセルしたあとに別の依頼を完了すると率が下がる(self):
+        self._release(self._request(hours_from_now=72))
+        self._request(status=HelpRequest.Status.DONE)
+        self.assertEqual(self._stats()["cancel_rate"], 50)
+
+    def test_同じ依頼を引き受け直してもキャンセルの記録は消えない(self):
+        help_request = self._request()
+        self._release(help_request)
+        self.client.post(reverse("accept_request", args=[help_request.pk]))
+        self.assertEqual(Cancellation.objects.filter(student=self.student).count(), 1)
+
+    def test_平均の星は高齢者が送った評価だけ(self):
+        first = self._request(status=HelpRequest.Status.DONE, title="A")
+        second = self._request(status=HelpRequest.Status.DONE, title="B")
+        Review.objects.create(help_request=first, reviewer=self.senior, rating=5)
+        Review.objects.create(help_request=second, reviewer=self.senior, rating=4)
+        Review.objects.create(help_request=second, reviewer=self.student, rating=1)
+        stats = self._stats()
+        self.assertEqual(stats["avg_rating"], 4.5)
+        self.assertEqual(stats["rating_count"], 2)
+
+    def test_他の学生のキャンセルは数えない(self):
+        other_request = self._request(helper="other")
+        self.client.force_login(self.other)
+        self.client.post(reverse("student_release_request", args=[other_request.pk]))
+        stats = self._stats()
+        self.assertEqual(stats["canceled_count"], 0)
+
+    # ---- 学生に見える
+    def test_学生のマイページに実績が出る(self):
+        self._request(status=HelpRequest.Status.DONE)
+        self._release(self._request(hours_from_now=2))
+        self.client.force_login(self.student)
+        response = self.client.get(reverse("student_mypage"))
+        self.assertContains(response, "あなたの信頼実績")
+        self.assertContains(response, "キャンセル率")
+        self.assertContains(response, "50")
+        self.assertContains(response, "直前キャンセル")
+
+    def test_ガクチカにも実績が出る(self):
+        self.client.force_login(self.student)
+        self.assertContains(self.client.get(reverse("student_gakuchika")), "信頼実績")
+
+    def test_キャンセル確認画面に直前キャンセルの注意が出る(self):
+        near = self._request(hours_from_now=3)
+        far = self._request(hours_from_now=100, title="買い物")
+        self.client.force_login(self.student)
+        self.assertContains(
+            self.client.get(reverse("student_release_request", args=[near.pk])), "直前キャンセルとして記録")
+        response = self.client.get(reverse("student_release_request", args=[far.pk]))
+        self.assertNotContains(response, "直前キャンセルとして記録")
+        self.assertContains(response, "キャンセル率")
+
+    def test_確認画面を開いただけでは記録されない(self):
+        near = self._request(hours_from_now=3)
+        self.client.force_login(self.student)
+        self.client.get(reverse("student_release_request", args=[near.pk]))
+        self.assertFalse(Cancellation.objects.exists())
+
+    # ---- 高齢者に見える
+    def test_来てくれる学生の実績が高齢者のホームに出る(self):
+        self._request(status=HelpRequest.Status.DONE)
+        self._release(self._request(hours_from_now=2, title="前の依頼"))
+        self._request(title="いまの依頼")
+        self.client.force_login(self.senior)
+        response = self.client.get(reverse("elderly_home"))
+        self.assertContains(response, "山田太郎")
+        self.assertContains(response, "キャンセル率")
+        self.assertContains(response, "直前キャンセル")
+        self.assertContains(response, "50")
+
+    def test_高齢者の待機画面の学生カードに実績が出る(self):
+        self._request(status=HelpRequest.Status.DONE)
+        self._release(self._request(hours_from_now=2, title="前の依頼"))
+        current = self._request(title="いまの依頼")
+        self.client.force_login(self.senior)
+        response = self.client.get(reverse("elderly_request_status", args=[current.pk]))
+        self.assertContains(response, "キャンセル率")
+        self.assertEqual(response.context["helper_stats"]["last_minute_count"], 1)
+
+    def test_お願いした一覧に引き受けた学生の実績が出る(self):
+        self._request(status=HelpRequest.Status.DONE)
+        self._request(title="いまの依頼")
+        self.client.force_login(self.senior)
+        self.assertContains(self.client.get(reverse("my_requests")), "キャンセル率")
+
+    def test_はじめての学生はそう表示される(self):
+        self._request()
+        self.client.force_login(self.senior)
+        self.assertContains(self.client.get(reverse("elderly_home")), "はじめての学生さんです")
+
+    def test_学生が決まっていない依頼には実績を出さない(self):
+        self._request(status=HelpRequest.Status.OPEN, helper=None)
+        self.client.force_login(self.senior)
+        self.assertNotContains(self.client.get(reverse("elderly_home")), "キャンセル率")
+
+    def test_高齢者の画面に出るのは引き受けた学生の分だけ(self):
+        self._release(self._request(hours_from_now=2, title="前の依頼"))
+        self._request(title="いまの依頼", helper="other")
+        self.client.force_login(self.senior)
+        response = self.client.get(reverse("elderly_home"))
+        self.assertContains(response, "鈴木")
+        self.assertNotContains(response, "キャンセル率 <b>100</b>")
 
 
 class PageAccessTests(TestCase):

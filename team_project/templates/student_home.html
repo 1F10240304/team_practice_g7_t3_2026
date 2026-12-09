@@ -49,6 +49,7 @@
           <a href="{% url 'chat' r.pk %}">💬 チャットする</a>
           <a href="{% url 'student_session_active' r.pk %}">活動を始める（安心ルール・トークテーマ）</a>
           <a href="{% url 'student_review' r.pk %}">完了報告をする</a>
+          <a href="{% url 'student_release_request' r.pk %}">引き受けをキャンセルする</a>
         </div>
       {% empty %}
         <p class="empty-text">引き受けている依頼はありません。<a href="{% url 'student_home' %}">受付中の依頼</a>から探してみましょう。</p>
@@ -64,6 +65,13 @@
             <p class="request-meta">トークテーマ: {{ r.talk_theme.text }}</p>
           {% endif %}
           <a href="{% url 'student_review' r.pk %}">{% if r.learning_memo %}学びメモを書き直す{% else %}学びを記録する{% endif %}</a>
+          {% if r.requester_id %}
+            {% if r.reviewed %}
+              <a href="{% url 'student_thanks' r.pk %}">評価を送りました</a>
+            {% else %}
+              <a href="{% url 'student_thanks' r.pk %}">高齢者に評価を送る</a>
+            {% endif %}
+          {% endif %}
         </div>
       {% empty %}
         <p class="empty-text">完了した依頼はまだありません。</p>

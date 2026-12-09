@@ -20,8 +20,8 @@ from django.views.decorators.http import require_POST
 from .forms import (HelpRequestForm, LearningMemoForm, ReviewForm, SafetyReportForm, SeniorProfileForm,
                     SeniorSignupForm, StudentIdCardForm, StudentProfileForm, StudentSignupForm)
 from . import ai, safety
-from .models import (ChatMessage, HelpRequest, Review, SafetyReport, SeniorProfile, StudentProfile,
-                     TalkTheme)
+from .models import (Cancellation, ChatMessage, HelpRequest, Review, SafetyReport, SeniorProfile,
+                     StudentProfile, TalkTheme)
 
 
 def _open_requests(area):
@@ -114,7 +114,8 @@ def accept_request(request, pk):
     # 募集中で時間が過ぎていないときだけ更新する。2人が同時に押しても、引き受けられるのは1人だけ
     accepted = HelpRequest.objects.filter(
         pk=pk, status=HelpRequest.Status.OPEN, end_at__gt=timezone.now(),
-    ).update(status=HelpRequest.Status.ACCEPTED, helper=request.user)
+    ).update(status=HelpRequest.Status.ACCEPTED, helper=request.user,
+             helper_released_at=None)
     if not accepted:
         if help_request.is_expired:
             messages.info(request, "この依頼は希望の時間が過ぎています。")
@@ -273,7 +274,11 @@ def student_home(request):
     if tab == "accepted":
         context.update({
             "accepted_requests": accepted_requests,
-            "done_requests": my_requests.filter(status=HelpRequest.Status.DONE),
+            "done_requests": my_requests.filter(status=HelpRequest.Status.DONE).annotate(
+                # 自分がもう高齢者に評価を送ったか（まだなら「評価を送る」リンクを出す）
+                reviewed=Exists(Review.objects.filter(
+                    help_request=OuterRef("pk"), reviewer=request.user)),
+            ),
             "live": _live(request, "student"),
         })
     else:
@@ -325,7 +330,10 @@ def _mypage(request, model, form_class, template_name, url_name):
     else:
         form = form_class(instance=profile)
 
-    return render(request, template_name, {"profile": profile, "form": form})
+    context = {"profile": profile, "form": form}
+    if model is StudentProfile:
+        context["stats"] = _student_stats(request.user)
+    return render(request, template_name, context)
 
 
 @login_required
@@ -353,6 +361,7 @@ def student_mypage(request):
 
     return render(request, "student_mypage.html", {
         "profile": profile, "form": form, "id_form": id_form,
+        "stats": _student_stats(request.user),
     })
 
 
@@ -425,8 +434,11 @@ def elderly_home(request):
         return response
 
     # 時間が過ぎて見つからなかった依頼は、ホームではなく一覧で知らせる
-    active_requests = _active_requests(request.user).select_related(
-        "helper__studentprofile").order_by("start_at")
+    active_requests = list(_active_requests(request.user).select_related(
+        "helper__studentprofile").order_by("start_at"))
+    for r in active_requests:
+        if r.helper:
+            r.helper_stats = _student_stats(r.helper)
     return render(request, 'elderly_home.html', {
         "profile": SeniorProfile.objects.get(user=request.user),
         "active_requests": active_requests,
@@ -519,6 +531,42 @@ def _schedule_from_text(desired_time, today):
 
 # AIが聞き取れなかった項目 → 確認画面に出す名前
 _MISSING_LABELS = {"title": "お願いの内容", "location": "場所", "desired_time": "日時"}
+
+
+# 開始までこの時間を切ってからのキャンセルを「直前キャンセル」とする
+LAST_MINUTE_HOURS = 24
+
+
+def _is_last_minute(help_request, now=None):
+    """依頼の開始まで LAST_MINUTE_HOURS 時間以内（もう始まっている場合も含む）か"""
+    return help_request.start_at - (now or timezone.now()) <= timedelta(hours=LAST_MINUTE_HOURS)
+
+
+def _student_stats(user):
+    """学生の信頼実績: 完了した回数・もらった星・キャンセル率・直前キャンセルの回数
+
+    キャンセル率は「キャンセルした回数 ÷（完了した回数 ＋ キャンセルした回数）」。
+    まだ終わっていない（引き受け中の）依頼は、どちらにも数えない。
+    """
+    done_count = HelpRequest.objects.filter(
+        helper=user, status=HelpRequest.Status.DONE).count()
+    cancellations = Cancellation.objects.filter(student=user)
+    canceled_count = cancellations.count()
+    resolved_count = done_count + canceled_count
+    # 高齢者が送った評価（星）だけを数える
+    ratings = list(Review.objects.filter(
+        help_request__helper=user, reviewer=F("help_request__requester"),
+    ).values_list("rating", flat=True))
+    return {
+        "done_count": done_count,
+        "canceled_count": canceled_count,
+        "resolved_count": resolved_count,
+        "last_minute_count": cancellations.filter(is_last_minute=True).count(),
+        "cancel_rate": round(canceled_count / resolved_count * 100) if resolved_count else None,
+        "rating_count": len(ratings),
+        "avg_rating": round(sum(ratings) / len(ratings), 1) if ratings else None,
+        "last_minute_hours": LAST_MINUTE_HOURS,
+    }
 
 
 def _senior_only(request):
@@ -653,11 +701,14 @@ def elderly_request_status(request, pk):
         return redirect("my_requests")
 
     helper_profile = None
+    helper_stats = None
     if help_request.helper:
         helper_profile = StudentProfile.objects.filter(user=help_request.helper).first()
+        helper_stats = _student_stats(help_request.helper)
     return render(request, "elderly_status.html", {
         "help_request": help_request,
         "helper_profile": helper_profile,
+        "helper_stats": helper_stats,
         "live": _live(request, "senior"),
     })
 
@@ -712,13 +763,16 @@ def my_requests(request):
     if response := _senior_only(request):
         return response
 
-    my_help_requests = HelpRequest.objects.filter(
+    my_help_requests = list(HelpRequest.objects.filter(
         requester=request.user
     ).select_related("helper__studentprofile", "talk_theme").annotate(
         # 自分がもう評価を送ったか（まだなら「ありがとうを送る」ボタンを出す）
         reviewed=Exists(Review.objects.filter(
             help_request=OuterRef("pk"), reviewer=request.user)),
-    ).order_by("-created_at")
+    ).order_by("-created_at"))
+    for r in my_help_requests:
+        if r.helper and r.status == HelpRequest.Status.ACCEPTED:
+            r.helper_stats = _student_stats(r.helper)
 
     return render(request, "elderly_my_requests.html", {
         "help_requests": my_help_requests,
@@ -800,6 +854,90 @@ def check_out(request, pk):
     return redirect("student_review", pk=pk)
 
 
+# 学生側の引き受けのキャンセル
+@login_required
+def student_release_request(request, pk):
+    """引き受けをキャンセルする: 確認画面を出し、押すと依頼を募集中に戻す
+
+    学生は外れ、依頼は他の学生が引き受けられる。そのためチャットの履歴は消す
+    （次に引き受けた学生に、前の学生とのやりとりを見せないため）。
+    """
+    if response := _student_only(request):
+        return response
+
+    # 自分が引き受けていて、まだ完了していない依頼だけキャンセルできる
+    help_request = HelpRequest.objects.filter(
+        pk=pk, helper=request.user, status=HelpRequest.Status.ACCEPTED).first()
+    if help_request is None:
+        messages.info(request, "この依頼は、すでにキャンセル済みか、完了しています。")
+        return redirect("student_home")
+
+    last_minute = _is_last_minute(help_request)
+    if request.method == "POST":
+        with transaction.atomic():
+            # 同時に完了されたときは、完了のほうを優先してキャンセルしない
+            released = HelpRequest.objects.filter(
+                pk=pk, helper=request.user, status=HelpRequest.Status.ACCEPTED,
+            ).update(status=HelpRequest.Status.OPEN, helper=None,
+                     helper_released_at=timezone.now(),
+                     # 次に引き受けた学生に、前の学生の到着・終了の記録を引き継がない
+                     checked_in_at=None, checked_out_at=None)
+            if released:
+                ChatMessage.objects.filter(help_request=help_request).delete()
+                # キャンセル率・直前キャンセルの回数のために、キャンセルの記録を残す
+                Cancellation.objects.create(
+                    student=request.user, help_request=help_request,
+                    is_last_minute=last_minute)
+        if released:
+            messages.info(request, "引き受けをキャンセルしました。依頼は募集中に戻りました。")
+        else:
+            messages.info(request, "この依頼は、すでにキャンセル済みか、完了しています。")
+        return redirect("student_home")
+
+    return render(request, "student_release.html", {
+        "help_request": help_request,
+        "is_last_minute": last_minute,
+        "stats": _student_stats(request.user),
+    })
+
+
+# 学生から高齢者への評価（ありがとう）
+@login_required
+def student_thanks(request, pk):
+    """完了した依頼の高齢者に、星で評価を送る（1つの依頼につき1回）"""
+    if response := _student_only(request):
+        return response
+
+    help_request = get_object_or_404(
+        HelpRequest, pk=pk, helper=request.user, status=HelpRequest.Status.DONE,
+        requester__isnull=False,
+    )
+    senior_profile = SeniorProfile.objects.filter(user=help_request.requester).first()
+    review = Review.objects.filter(help_request=help_request, reviewer=request.user).first()
+
+    form = None
+    if review is None:
+        form = ReviewForm(request.POST or None)
+        if request.method == "POST" and form.is_valid():
+            review = form.save(commit=False)
+            review.help_request = help_request
+            review.reviewer = request.user
+            try:
+                with transaction.atomic():
+                    review.save()
+            except IntegrityError:
+                pass  # ボタンを2回押したときなど、すでに評価が保存されている
+            # 送ったあとは同じ画面を開き直して「送信しました」を出す（再読み込みで二重に送らない）
+            return redirect("student_thanks", pk=help_request.pk)
+
+    return render(request, "student_thanks.html", {
+        "help_request": help_request,
+        "senior_profile": senior_profile,
+        "review": review,
+        "form": form,
+    })
+
+
 # 学生側の完了報告（学びの記録）ページ
 @login_required
 def student_review(request, pk):
@@ -861,6 +999,7 @@ def student_gakuchika(request):
         "done_count": len(records),
         "total_stars": sum(ratings.values()),
         "average_rating": average,
+        "stats": _student_stats(request.user),
     })
 
 

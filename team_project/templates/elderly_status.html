@@ -27,6 +27,9 @@
         <!-- 【状態1】待機中の表示（まだだれも引き受けていないとき） -->
         <div id="waiting-state" class="status-container{% if helper_profile %} hidden{% endif %}">
             <div class="received-icon">🔍</div>
+            {% if help_request.helper_released_at %}
+                <p class="my-request-status status-canceled">⚠️ 引き受けた学生がキャンセルしました。もう一度、学生を探しています</p>
+            {% endif %}
             <h2 class="question-text">学生を探しています</h2>
             <p class="instruction-text">お願いは受け付けています。この画面で待たなくて大丈夫です。<br>学生が決まったら、ホームでお知らせします。</p>
 
@@ -53,6 +56,7 @@
                 {% if helper_profile %}
                     <div class="student-name">{{ helper_profile.name }} さん</div>
                     <div class="student-info">{{ helper_profile.university }}</div>
+                    {% if helper_stats %}{% include "_student_stats.html" with stats=helper_stats %}{% endif %}
                 {% else %}
                     <!-- デモ用ボタンで表示するときの学生 -->
                     <div class="student-name">東洋 太郎 さん</div>

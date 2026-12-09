@@ -42,6 +42,8 @@ urlpatterns = [
     # requests/ の下あたりに追加してください
     path("requests/<int:pk>/active/", views.student_session_active, name="student_session_active"),
     path("requests/<int:pk>/report/", views.student_review, name="student_review"),
+    path("requests/<int:pk>/release/", views.student_release_request, name="student_release_request"),
+    path("requests/<int:pk>/thanks/", views.student_thanks, name="student_thanks"),
     # 安全チェック（到着・終了）
     path("requests/<int:pk>/check-in/", views.check_in, name="check_in"),
     path("requests/<int:pk>/check-out/", views.check_out, name="check_out"),

@@ -55,6 +55,8 @@ class HelpRequest(models.Model):
     # 安全チェック: 学生が「着きました」「無事に終わりました」を押した時刻
     checked_in_at = models.DateTimeField("到着した時刻", null=True, blank=True)
     checked_out_at = models.DateTimeField("終了した時刻", null=True, blank=True)
+    # 引き受けた学生がキャンセルした日時（次の学生が引き受けると空に戻る。高齢者への知らせに使う）
+    helper_released_at = models.DateTimeField("学生がキャンセルした日時", null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     @property
@@ -206,3 +208,27 @@ class SafetyReport(models.Model):
 
     def __str__(self):
         return f"{self.help_request.title}（{self.get_level_display()}）"
+
+
+class Cancellation(models.Model):
+    """引き受けた学生がキャンセルした記録（キャンセル率・直前キャンセルの回数に使う）"""
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="キャンセルした学生",
+        on_delete=models.CASCADE,
+        related_name="cancellations",
+    )
+    # 依頼が消えても、学生のキャンセルの記録は残す
+    help_request = models.ForeignKey(
+        HelpRequest,
+        verbose_name="依頼",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="cancellations",
+    )
+    is_last_minute = models.BooleanField("直前キャンセル", default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.student}（{'直前' if self.is_last_minute else '通常'}）"

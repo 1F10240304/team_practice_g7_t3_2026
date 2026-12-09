@@ -198,6 +198,13 @@ class CheckInOutTests(SafetyTestBase):
         self.client.force_login(other)
         self.assertEqual(self.client.post(reverse("check_in", args=[self.entrance.pk])).status_code, 404)
 
+    def test_キャンセルすると到着の記録も消える(self):
+        self.client.post(reverse("check_in", args=[self.entrance.pk]))
+        self.client.post(reverse("student_release_request", args=[self.entrance.pk]))
+        self.entrance.refresh_from_db()
+        self.assertEqual(self.entrance.status, HelpRequest.Status.OPEN)
+        self.assertIsNone(self.entrance.checked_in_at)  # 次の学生に引き継がない
+
     def test_終わりの時間を過ぎても終了がなければ要確認になる(self):
         HelpRequest.objects.filter(pk=self.entrance.pk).update(
             checked_in_at=timezone.now() - timedelta(hours=3),

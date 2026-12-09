@@ -127,6 +127,13 @@
             ✅ 作業完了・学びを記録する
         </a>
 
+        <!-- キャンセルやトラブル時のリンク -->
+        <div class="mt-6">
+            <a href="{% url 'student_release_request' help_request.pk %}" class="text-gray-400 hover:text-red-500 text-sm underline font-medium transition">
+                引き受けをキャンセルする（行けなくなったとき）
+            </a>
+        </div>
+
         <!-- トラブルのとき: 中断してよいことを伝え、完了報告の安心チェックで運営に知らせる -->
         <details class="mt-6 w-full text-center">
             <summary class="text-gray-400 hover:text-red-500 text-sm underline font-medium transition cursor-pointer">

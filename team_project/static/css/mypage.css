@@ -168,3 +168,21 @@
     color: #6b7280;
     font-size: 14px;
 }
+
+/* 学生の信頼実績（完了・星・キャンセル率・直前キャンセル） */
+.student-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    margin: 6px 0;
+    font-size: 14px;
+    color: #4b5563;
+}
+.student-stats-item b {
+    color: #111827;
+    font-variant-numeric: tabular-nums;
+}
+.student-stats-item.is-warn,
+.student-stats-item.is-warn b {
+    color: #dc2626;
+}

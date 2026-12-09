@@ -1,0 +1,11 @@
+{# 学生の信頼実績（stats を渡して include する）: 完了・星・キャンセル率・直前キャンセル #}
+<p class="student-stats">
+  <span class="student-stats-item">完了 <b>{{ stats.done_count }}</b>回</span>
+  {% if stats.avg_rating %}<span class="student-stats-item">★ <b>{{ stats.avg_rating }}</b>（{{ stats.rating_count }}件）</span>{% endif %}
+  {% if stats.resolved_count %}
+    <span class="student-stats-item">キャンセル率 <b>{{ stats.cancel_rate }}</b>%（{{ stats.canceled_count }}/{{ stats.resolved_count }}回）</span>
+    <span class="student-stats-item{% if stats.last_minute_count %} is-warn{% endif %}">直前キャンセル <b>{{ stats.last_minute_count }}</b>回</span>
+  {% else %}
+    <span class="student-stats-item">はじめての学生さんです</span>
+  {% endif %}
+</p>

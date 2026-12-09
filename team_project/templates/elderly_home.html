@@ -40,12 +40,17 @@
                             {{ r.start_at|date:"n/j（D） H:i" }} 〜 {{ r.end_at|date:"H:i" }}　{{ r.area }}
                         </p>
                         {% if r.status == "open" %}
-                            <p class="my-request-status status-open">🔍 学生を探しています</p>
+                            {% if r.helper_released_at %}
+                                <p class="my-request-status status-canceled">⚠️ 引き受けた学生がキャンセルしました。もう一度、学生を探しています</p>
+                            {% else %}
+                                <p class="my-request-status status-open">🔍 学生を探しています</p>
+                            {% endif %}
                             <a href="{% url 'elderly_request_status' r.pk %}" class="my-request-link">ようすを見る・取り消す</a>
                         {% else %}
                             <p class="my-request-status status-accepted">
                                 🤝 {{ r.helper.studentprofile.name|default:"学生" }} さんが来てくれます
                             </p>
+                            {% if r.helper_stats %}{% include "_student_stats.html" with stats=r.helper_stats %}{% endif %}
                             <a href="{% url 'elderly_request_status' r.pk %}" class="my-request-link">ようすを見る</a>
                             <a href="{% url 'elderly_review' r.pk %}" class="my-request-thanks">終わったらありがとうを送る</a>
                         {% endif %}
