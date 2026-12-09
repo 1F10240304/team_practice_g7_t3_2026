@@ -150,3 +150,21 @@
 .mypage-logout:hover {
     background-color: #f3f4f6;
 }
+
+/* 学生証の登録など */
+.mypage-message {
+    background-color: #f0fdf4;
+    border: 1px solid #bbf7d0;
+    color: #15803d;
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-weight: bold;
+}
+.mypage-error {
+    color: #dc2626;
+    font-weight: bold;
+}
+.mypage-help {
+    color: #6b7280;
+    font-size: 14px;
+}

@@ -5,26 +5,32 @@ from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth import login
+from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import UserCreationForm
 from django.db import IntegrityError, transaction
 from django.db.models import Exists, F, OuterRef, Q, Subquery
-from django.http import Http404, JsonResponse
+from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from .forms import (HelpRequestForm, LearningMemoForm, ReviewForm, SeniorProfileForm, SeniorSignupForm,
-                    StudentProfileForm, StudentSignupForm)
-from . import ai
-from .models import ChatMessage, HelpRequest, Review, SeniorProfile, StudentProfile, TalkTheme
+from .forms import (HelpRequestForm, LearningMemoForm, ReviewForm, SafetyReportForm, SeniorProfileForm,
+                    SeniorSignupForm, StudentIdCardForm, StudentProfileForm, StudentSignupForm)
+from . import ai, safety
+from .models import (ChatMessage, HelpRequest, Review, SafetyReport, SeniorProfile, StudentProfile,
+                     TalkTheme)
 
 
 def _open_requests(area):
     """募集中の依頼（地域が指定されていれば絞り込む）"""
     help_requests = HelpRequest.objects.filter(
         status=HelpRequest.Status.OPEN, end_at__gt=timezone.now(),  # 時間が過ぎたものは出さない
+    ).exclude(
+        # 違和感レポートが重なった方の依頼は、運営が確認するまで出さない
+        requester__seniorprofile__is_restricted=True,
     ).order_by("start_at")
     if area:
         help_requests = help_requests.filter(area__icontains=area)
@@ -97,6 +103,14 @@ def accept_request(request, pk):
         return redirect("home")
 
     help_request = get_object_or_404(HelpRequest, pk=pk)
+    # 安心講習・学生証の確認・家の中の依頼の解禁がそろっているときだけ引き受けられる
+    block = safety.accept_block_reason(StudentProfile.objects.get(user=request.user), help_request)
+    if block:
+        messages.info(request, safety.block_message(block))
+        if block == "training":
+            return redirect(reverse("student_training") + "?" + urlencode(
+                {"next": reverse("student_request_detail", args=[pk])}))
+        return redirect("student_home")
     # 募集中で時間が過ぎていないときだけ更新する。2人が同時に押しても、引き受けられるのは1人だけ
     accepted = HelpRequest.objects.filter(
         pk=pk, status=HelpRequest.Status.OPEN, end_at__gt=timezone.now(),
@@ -164,6 +178,8 @@ def _finish_request(help_request):
             help_request=help_request,
             defaults={"text": _talk_theme_text(help_request)},
         )
+        # 保存が確定してから、ご家族へ活動報告を送る
+        transaction.on_commit(lambda: safety.notify_family(help_request))
 
 
 def _role(user):
@@ -262,10 +278,18 @@ def student_home(request):
         })
     else:
         area = request.GET.get("area", "")
+        help_requests = list(_open_requests(area))
+        # 引き受けられない依頼には、理由（講習がまだ・家の中はまだ など）を付けて表示する
+        indoor_ok = safety.indoor_unlocked(request.user)
+        for r in help_requests:
+            r.block = safety.accept_block_reason(profile, r, indoor_ok)
+            r.block_message = safety.block_message(r.block)
         context.update({
-            "help_requests": _open_requests(area),
+            "help_requests": help_requests,
             "area": area,
             "live": _live(request, "open", area),
+            "indoor_ok": indoor_ok,
+            "indoor_unlock_count": safety.indoor_unlock_count(),
         })
     return render(request, "student_home.html", context)
 
@@ -306,8 +330,81 @@ def _mypage(request, model, form_class, template_name, url_name):
 
 @login_required
 def student_mypage(request):
-    return _mypage(request, StudentProfile, StudentProfileForm,
-                   "student_mypage.html", "student_mypage")
+    profile = StudentProfile.objects.filter(user=request.user).first()
+    if profile is None:
+        return redirect("mypage")
+
+    # 学生証のアップロード（プロフィールの編集とは別のフォーム）
+    if request.method == "POST" and "upload_id_card" in request.POST:
+        id_form = StudentIdCardForm(request.POST, request.FILES, instance=profile)
+        if id_form.is_valid():
+            profile = id_form.save(commit=False)
+            profile.id_verified = False  # 新しい学生証は、運営がもう一度確認する
+            profile.save()
+            messages.success(request, "学生証を受け付けました。運営の確認が終わるまでお待ちください。")
+            return redirect("student_mypage")
+        form = StudentProfileForm(instance=profile)
+    else:
+        id_form = StudentIdCardForm(instance=profile)
+        form = StudentProfileForm(request.POST or None, instance=profile)
+        if request.method == "POST" and form.is_valid():
+            form.save()
+            return redirect("student_mypage")
+
+    return render(request, "student_mypage.html", {
+        "profile": profile, "form": form, "id_form": id_form,
+    })
+
+
+@staff_member_required
+def student_id_card(request, pk):
+    """運営（スタッフ）だけが学生証の画像を見られる（公開URLでは配らない）"""
+    profile = get_object_or_404(StudentProfile, pk=pk)
+    if not profile.student_id_card:
+        raise Http404
+    return FileResponse(profile.student_id_card.open("rb"))
+
+
+@login_required
+def student_training(request):
+    """安心講習: ルールを読んで確認クイズに全問正解すると、依頼を引き受けられるようになる"""
+    if response := _student_only(request):
+        return response
+
+    profile = StudentProfile.objects.get(user=request.user)
+    next_url = request.POST.get("next") or request.GET.get("next") or ""
+    if not url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
+        next_url = ""
+
+    wrong = []
+    answers = {}
+    if request.method == "POST":
+        wrong = safety.grade_quiz(request.POST)
+        answers = {i: request.POST.get(f"q{i}", "") for i in range(len(safety.TRAINING_QUIZ))}
+        if not wrong:
+            if profile.training_completed_at is None:
+                profile.training_completed_at = timezone.now()
+                profile.save(update_fields=["training_completed_at"])
+            messages.success(request, "安心講習に合格しました。")
+            return redirect(next_url or "student_home")
+
+    quiz = [
+        {
+            "index": i,
+            "question": q["question"],
+            "choices": [(str(j), c) for j, c in enumerate(q["choices"])],
+            "selected": answers.get(i, ""),
+            "is_wrong": i in wrong,
+        }
+        for i, q in enumerate(safety.TRAINING_QUIZ)
+    ]
+    return render(request, "student_training.html", {
+        "profile": profile,
+        "rules": safety.SAFETY_RULES,
+        "quiz": quiz,
+        "has_wrong": bool(wrong),
+        "next": next_url,
+    })
 
 
 @login_required
@@ -596,6 +693,7 @@ def request_again(request, pk):
         "title": old.title,
         "area": old.area,
         "address": old.address or _last_address(request.user),
+        "location_type": old.location_type,
         "date": timezone.localdate() + timedelta(days=1),
         "start_time": timezone.localtime(old.start_at).time(),
         "end_time": timezone.localtime(old.end_at).time(),
@@ -633,12 +731,20 @@ def my_requests(request):
 def student_request_detail(request, pk):
     help_request = get_object_or_404(HelpRequest, pk=pk)
     requester_profile = SeniorProfile.objects.filter(user=help_request.requester).first()
+    is_open = help_request.status == HelpRequest.Status.OPEN and not help_request.is_expired
+    student = StudentProfile.objects.filter(user=request.user).first()
+    block = safety.accept_block_reason(student, help_request) if (student and is_open) else None
     return render(request, 'student_request_detail.html', {
         "help_request": help_request,
         "requester_profile": requester_profile,
         "talk_theme": _talk_theme_text(help_request),
-        "can_accept": (help_request.status == HelpRequest.Status.OPEN
-                       and not help_request.is_expired),
+        "is_open": is_open,
+        "can_accept": is_open and block is None,
+        "block": block,
+        "block_message": safety.block_message(block),
+        # 前に来た学生から「配慮が必要」と報告された数（中身は見せない）
+        "caution_count": (safety.caution_count(help_request.requester)
+                          if help_request.requester_id else 0),
     })
 
 
@@ -661,7 +767,37 @@ def student_session_active(request, pk):
         "help_request": help_request,
         "requester_profile": SeniorProfile.objects.filter(user=help_request.requester).first(),
         "talk_theme": _talk_theme_text(help_request),
+        "safety_rules": safety.SAFETY_RULES,
     })
+
+
+def _helper_request(request, pk):
+    """自分が引き受けていて、まだ完了していない依頼"""
+    return get_object_or_404(
+        HelpRequest, pk=pk, helper=request.user, status=HelpRequest.Status.ACCEPTED)
+
+
+@require_POST
+@login_required
+def check_in(request, pk):
+    """安全チェック: 依頼先に着いたことを記録する"""
+    help_request = _helper_request(request, pk)
+    HelpRequest.objects.filter(pk=help_request.pk, checked_in_at__isnull=True).update(
+        checked_in_at=timezone.now())
+    return redirect("student_session_active", pk=pk)
+
+
+@require_POST
+@login_required
+def check_out(request, pk):
+    """安全チェック: 無事に終わって、依頼先を出たことを記録する"""
+    help_request = _helper_request(request, pk)
+    if help_request.checked_in_at is None:
+        messages.info(request, "先に「着きました」を押してください。")
+        return redirect("student_session_active", pk=pk)
+    HelpRequest.objects.filter(pk=help_request.pk, checked_out_at__isnull=True).update(
+        checked_out_at=timezone.now())
+    return redirect("student_review", pk=pk)
 
 
 # 学生側の完了報告（学びの記録）ページ
@@ -677,9 +813,20 @@ def student_review(request, pk):
         status__in=[HelpRequest.Status.ACCEPTED, HelpRequest.Status.DONE],
     )
     form = LearningMemoForm(request.POST or None, instance=help_request)
-    if request.method == "POST" and form.is_valid():
+    # 非公開の安心チェック（前に送っていれば、その内容を書き直せる）
+    report = SafetyReport.objects.filter(help_request=help_request, reporter=request.user).first()
+    safety_form = SafetyReportForm(request.POST or None, instance=report)
+    if request.method == "POST" and form.is_valid() and safety_form.is_valid():
         with transaction.atomic():
             form.save()
+            if help_request.checked_in_at and not help_request.checked_out_at:
+                # 「無事に終わりました」を押し忘れていても、報告した時刻で終了にする
+                help_request.checked_out_at = timezone.now()
+                help_request.save(update_fields=["checked_out_at"])
+            if help_request.requester_id:
+                safety.save_report(help_request, request.user, help_request.requester,
+                                   safety_form.cleaned_data["level"],
+                                   safety_form.cleaned_data["note"])
             if help_request.status == HelpRequest.Status.ACCEPTED:
                 _finish_request(help_request)
         return redirect("student_home")
@@ -687,6 +834,7 @@ def student_review(request, pk):
     return render(request, 'student_review.html', {
         "help_request": help_request,
         "form": form,
+        "safety_form": safety_form,
     })
 
 

@@ -3,7 +3,7 @@ from datetime import datetime
 from django import forms
 from django.utils import timezone
 
-from .models import HelpRequest, Review, SeniorProfile, StudentProfile
+from .models import HelpRequest, Review, SafetyReport, SeniorProfile, StudentProfile
 
 
 class StudentProfileForm(forms.ModelForm):
@@ -15,7 +15,10 @@ class StudentProfileForm(forms.ModelForm):
 class SeniorProfileForm(forms.ModelForm):
     class Meta:
         model = SeniorProfile
-        fields = ["name", "area", "introduction", "needs"]
+        fields = ["name", "area", "introduction", "needs", "family_email"]
+        help_texts = {
+            "family_email": "お願いが終わったら、来てくれた学生さんの名前と時間をここへお知らせします",
+        }
 
 
 class StudentSignupForm(forms.ModelForm):
@@ -50,8 +53,17 @@ class HelpRequestForm(forms.ModelForm):
 
     class Meta:
         model = HelpRequest
-        fields = ["title", "area", "address"]
-        labels = {"title": "お願いすること", "area": "場所"}
+        fields = ["title", "area", "address", "location_type"]
+        labels = {"title": "お願いすること", "area": "場所", "location_type": "学生さんに来てほしい場所"}
+        widgets = {"location_type": forms.RadioSelect}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # 選ばなかったときは、安全側の「家の中」にする
+        self.fields["location_type"].required = False
+
+    def clean_location_type(self):
+        return self.cleaned_data.get("location_type") or HelpRequest.LocationType.INDOOR
 
     def clean(self):
         cleaned_data = super().clean()
@@ -102,3 +114,49 @@ class ReviewForm(forms.ModelForm):
         error_messages = {
             "rating": {"required": "星をタップして評価を選んでください。"},
         }
+
+
+class SafetyReportForm(forms.ModelForm):
+    """学生の完了報告に付ける、非公開の安心チェック（依頼した方には表示されない）"""
+    class Meta:
+        model = SafetyReport
+        fields = ["level", "note"]
+        widgets = {
+            "level": forms.RadioSelect,
+            "note": forms.Textarea(attrs={"rows": 3}),
+        }
+        error_messages = {
+            "level": {"required": "安心チェックを選んでください。"},
+        }
+
+    def clean(self):
+        cleaned_data = super().clean()
+        level = cleaned_data.get("level")
+        if level and level != SafetyReport.Level.SAFE and not cleaned_data.get("note", "").strip():
+            self.add_error("note", "どんなことがあったか、ひとこと書いてください。")
+        return cleaned_data
+
+
+# 学生証として受け付けるファイル
+_ID_CARD_EXTENSIONS = (".jpg", ".jpeg", ".png", ".heic", ".pdf")
+_ID_CARD_MAX_BYTES = 5 * 1024 * 1024
+
+
+class StudentIdCardForm(forms.ModelForm):
+    """学生証の登録（運営が目で確認してから、依頼を引き受けられるようになる）"""
+    class Meta:
+        model = StudentProfile
+        fields = ["student_id_card"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["student_id_card"].required = True
+        self.fields["student_id_card"].widget.attrs["accept"] = "image/*,.pdf"
+
+    def clean_student_id_card(self):
+        f = self.cleaned_data["student_id_card"]
+        if not f.name.lower().endswith(_ID_CARD_EXTENSIONS):
+            raise forms.ValidationError("写真（JPG・PNG・HEIC）か PDF を選んでください。")
+        if f.size > _ID_CARD_MAX_BYTES:
+            raise forms.ValidationError("ファイルが大きすぎます（5MBまで）。")
+        return f

@@ -135,6 +135,10 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 
+# アップロードされたファイル（学生証など）の保存先。
+# 個人情報なので MEDIA_URL での公開はせず、運営だけが見られる画面から返す
+MEDIA_ROOT = BASE_DIR / 'media'
+
 
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
@@ -144,6 +148,16 @@ MAILERS = {
         'BACKEND': 'django.core.mail.backends.console.EmailBackend',
     },
 }
+
+
+DEFAULT_FROM_EMAIL = 'ここにいるよ <noreply@kokoniiruyo.example>'
+
+
+# 安心・安全のしくみ（team_project/safety.py）
+# 家の中の依頼を引き受けられるようになる、完了した依頼の数
+SAFETY_INDOOR_UNLOCK_DONE_COUNT = 1
+# 違う人から「配慮が必要・危険」の報告がこの数そろったら、自動で利用を制限する
+SAFETY_RESTRICT_REPORT_COUNT = 2
 
 
 # Login

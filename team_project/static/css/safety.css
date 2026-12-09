@@ -1,0 +1,27 @@
+/* 安心ルールを「大きく表示」したとき: 画面いっぱいにして、相手に見せやすくする */
+.safety-rules.is-fullscreen {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    margin: 0;
+    border-radius: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 32px 24px;
+    font-size: 1.4rem;
+    line-height: 1.7;
+    overflow-y: auto;
+}
+.safety-rules.is-fullscreen h3 {
+    font-size: 1.8rem;
+}
+.safety-rules.is-fullscreen .safety-rules-note {
+    font-size: 1.1rem;
+}
+
+/* 講習クイズ・安心チェック */
+.quiz-question.is-wrong {
+    border-color: #f87171;
+    background-color: #fef2f2;
+}

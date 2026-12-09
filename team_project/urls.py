@@ -42,6 +42,13 @@ urlpatterns = [
     # requests/ の下あたりに追加してください
     path("requests/<int:pk>/active/", views.student_session_active, name="student_session_active"),
     path("requests/<int:pk>/report/", views.student_review, name="student_review"),
+    # 安全チェック（到着・終了）
+    path("requests/<int:pk>/check-in/", views.check_in, name="check_in"),
+    path("requests/<int:pk>/check-out/", views.check_out, name="check_out"),
+    # 安心講習（ルールの確認クイズ）
+    path("training/", views.student_training, name="student_training"),
+    # 学生証の画像（運営だけが見られる）
+    path("staff/student-id/<int:pk>/", views.student_id_card, name="student_id_card"),
     # 学生マイページの下あたりに追加
     path("mypage/student/gakuchika/", views.student_gakuchika, name="student_gakuchika"),
     # 高齢者ホームの下あたりに追加

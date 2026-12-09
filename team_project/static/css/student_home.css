@@ -137,3 +137,35 @@
     background-color: #fffbf5;
     border-color: #e5e7eb;
 }
+
+/* 依頼を引き受けるまでの準備（安心講習・学生証・家の中の依頼の解禁） */
+.safety-steps {
+    background-color: #f0fdf4;
+    border: 2px solid #bbf7d0;
+    border-radius: 16px;
+    padding: 12px 20px;
+    margin-top: 20px;
+}
+.safety-steps-title {
+    font-size: 18px;
+    margin: 4px 0 8px;
+    color: #15803d;
+}
+.safety-steps ul {
+    margin: 0;
+    padding-left: 0;
+    list-style: none;
+}
+.safety-steps li {
+    padding: 4px 0;
+}
+.safety-steps li.is-done {
+    color: #6b7280;
+}
+
+/* 引き受けられない依頼の理由 */
+.request-lock {
+    margin: 12px 0 0;
+    color: #92400e;
+    font-size: 14px;
+}

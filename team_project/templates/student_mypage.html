@@ -38,6 +38,35 @@
       </dl>
     </section>
 
+    {% if messages %}
+      {% for message in messages %}
+        <p class="mypage-message">{{ message }}</p>
+      {% endfor %}
+    {% endif %}
+
+    <section class="mypage-card">
+      <h3>🛡️ 安心して活動するために</h3>
+      <dl class="profile-list">
+        <dt>安心講習</dt>
+        <dd>{% if profile.training_completed_at %}✅ 合格（{{ profile.training_completed_at|date:"Y/n/j" }}）{% else %}未受講{% endif %}
+          ・<a href="{% url 'student_training' %}">{% if profile.training_completed_at %}読み直す{% else %}受ける{% endif %}</a></dd>
+        <dt>学生証</dt>
+        <dd>{% if profile.id_verified %}✅ 確認済み{% elif profile.student_id_card %}運営が確認中です{% else %}未登録{% endif %}</dd>
+      </dl>
+      <form method="post" enctype="multipart/form-data" class="mypage-form">
+        {% csrf_token %}
+        <p>
+          <label for="{{ id_form.student_id_card.id_for_label }}">学生証の写真{% if profile.student_id_card %}（登録し直す）{% endif %}</label>
+          <input type="file" name="{{ id_form.student_id_card.html_name }}" id="{{ id_form.student_id_card.id_for_label }}" accept="image/*,.pdf" required>
+        </p>
+        {% for error in id_form.student_id_card.errors %}
+          <p class="mypage-error">{{ error }}</p>
+        {% endfor %}
+        <p class="mypage-help">運営だけが確認に使い、ほかの利用者には表示されません（JPG・PNG・HEIC・PDF、5MBまで）。</p>
+        <button type="submit" name="upload_id_card" value="1" class="mypage-save">学生証を送る</button>
+      </form>
+    </section>
+
     <section class="mypage-card">
       <h3>プロフィールを編集</h3>
       <form method="post" class="mypage-form">

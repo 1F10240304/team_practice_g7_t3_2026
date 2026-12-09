@@ -21,6 +21,17 @@ class HelpRequest(models.Model):
     start_at = models.DateTimeField("希望開始")
     end_at = models.DateTimeField("希望終了")
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.OPEN)
+
+    class LocationType(models.TextChoices):
+        """作業する場所。家の中に入る依頼は、活動に慣れた学生だけが引き受けられる"""
+        ENTRANCE = "entrance", "玄関先（家には入らない）"
+        OUTDOOR = "outdoor", "外（庭の作業・買い物など）"
+        PUBLIC = "public", "公民館などの公共の場所"
+        INDOOR = "indoor", "家の中"
+
+    # 分からないときは安全側（家の中）にしておく
+    location_type = models.CharField(
+        "作業する場所", max_length=10, choices=LocationType.choices, default=LocationType.INDOOR)
     # 依頼を引き受けた学生（募集中のあいだは空）
     helper = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -41,7 +52,20 @@ class HelpRequest(models.Model):
     )
     # 引き受けた学生が、完了報告で書く「今日教わったこと・気づき」
     learning_memo = models.TextField("学びメモ", blank=True)
+    # 安全チェック: 学生が「着きました」「無事に終わりました」を押した時刻
+    checked_in_at = models.DateTimeField("到着した時刻", null=True, blank=True)
+    checked_out_at = models.DateTimeField("終了した時刻", null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def is_indoor(self):
+        return self.location_type == self.LocationType.INDOOR
+
+    @property
+    def needs_safety_check(self):
+        """到着したのに、終わりの時間を過ぎても「無事に終わりました」が押されていない"""
+        return (self.checked_in_at is not None and self.checked_out_at is None
+                and self.end_at <= timezone.now())
 
     @property
     def is_expired(self):
@@ -56,6 +80,13 @@ class StudentProfile(models.Model):
     university = models.CharField("大学・学年", max_length=100)
     introduction = models.TextField("自己紹介", blank=True)
     skills = models.TextField("できること", blank=True)
+    # 安心講習（ルールの確認クイズ）に合格した時刻。合格するまで依頼を引き受けられない
+    training_completed_at = models.DateTimeField("安心講習の合格日時", null=True, blank=True)
+    # 学生証の画像。公開URLでは配らず、運営（スタッフ）だけが見られる
+    student_id_card = models.FileField("学生証", upload_to="student_ids/", blank=True)
+    id_verified = models.BooleanField("学生証を確認済み", default=False)
+    # 違和感レポートが重なったとき、運営が確認するまで引き受けを止める
+    is_restricted = models.BooleanField("利用を制限中", default=False)
 
     def __str__(self):
         return self.name
@@ -68,6 +99,10 @@ class SeniorProfile(models.Model):
     area = models.CharField("住んでいる地域", max_length=100)
     introduction = models.TextField("自己紹介", blank=True)
     needs = models.TextField("頼みたいこと", blank=True)
+    # 依頼が終わったら、ここに活動報告のメールを送る（なければ送らない）
+    family_email = models.EmailField("ご家族のメールアドレス", blank=True)
+    # 違和感レポートが重なったとき、運営が確認するまで依頼を一覧に出さない
+    is_restricted = models.BooleanField("利用を制限中", default=False)
 
     def __str__(self):
         return self.name
@@ -141,3 +176,33 @@ class ChatMessage(models.Model):
 
     def __str__(self):
         return self.text[:20]
+
+
+class SafetyReport(models.Model):
+    """非公開の安心チェック（運営だけが見る。依頼した高齢者には絶対に表示しない）"""
+    class Level(models.TextChoices):
+        SAFE = "safe", "問題なく安全だった"
+        CAUTION = "caution", "少し配慮が必要だった"
+        UNSAFE = "unsafe", "危険や強い違和感を感じた"
+
+    help_request = models.ForeignKey(
+        HelpRequest, verbose_name="依頼", on_delete=models.CASCADE, related_name="safety_reports")
+    reporter = models.ForeignKey(
+        settings.AUTH_USER_MODEL, verbose_name="報告した人",
+        on_delete=models.CASCADE, related_name="safety_reports_written")
+    # 報告された相手（学生の報告なら、依頼した高齢者）
+    target = models.ForeignKey(
+        settings.AUTH_USER_MODEL, verbose_name="報告された人",
+        on_delete=models.CASCADE, related_name="safety_reports_received")
+    level = models.CharField("安心チェック", max_length=10, choices=Level.choices)
+    note = models.TextField("気になったこと", blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["help_request", "reporter"],
+                                    name="unique_safety_report_per_request"),
+        ]
+
+    def __str__(self):
+        return f"{self.help_request.title}（{self.get_level_display()}）"

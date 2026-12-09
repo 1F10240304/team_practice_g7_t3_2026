@@ -47,11 +47,8 @@
           <p class="request-meta">{% if r.address %}🏠 {{ r.address }}{% else %}{{ r.area }}{% endif %}</p>
           <p class="request-meta">{{ r.start_at|date:"n/j（D） H:i" }} 〜 {{ r.end_at|date:"H:i" }}</p>
           <a href="{% url 'chat' r.pk %}">💬 チャットする</a>
-          <a href="{% url 'student_session_active' r.pk %}">活動を始める（トークテーマを見る）</a>
-          <form method="post" action="{% url 'complete_request' r.pk %}">
-            {% csrf_token %}
-            <button type="submit">完了にする</button>
-          </form>
+          <a href="{% url 'student_session_active' r.pk %}">活動を始める（安心ルール・トークテーマ）</a>
+          <a href="{% url 'student_review' r.pk %}">完了報告をする</a>
         </div>
       {% empty %}
         <p class="empty-text">引き受けている依頼はありません。<a href="{% url 'student_home' %}">受付中の依頼</a>から探してみましょう。</p>
@@ -72,6 +69,26 @@
         <p class="empty-text">完了した依頼はまだありません。</p>
       {% endfor %}
     {% else %}
+      {# 依頼を引き受けるまでの準備（講習・学生証・家の中の依頼の解禁） #}
+      {% if not profile.training_completed_at or not profile.id_verified or not indoor_ok %}
+        <section class="safety-steps">
+          <h2 class="safety-steps-title">🛡️ 安心して活動するための準備</h2>
+          <ul>
+            <li class="{% if profile.training_completed_at %}is-done{% endif %}">
+              {% if profile.training_completed_at %}✅ 安心講習に合格{% else %}① <a href="{% url 'student_training' %}">安心講習を受ける（5分）</a>{% endif %}
+            </li>
+            <li class="{% if profile.id_verified %}is-done{% endif %}">
+              {% if profile.id_verified %}✅ 学生証を確認済み
+              {% elif profile.student_id_card %}② 学生証を運営が確認しています
+              {% else %}② <a href="{% url 'student_mypage' %}">学生証を登録する</a>{% endif %}
+            </li>
+            <li class="{% if indoor_ok %}is-done{% endif %}">
+              {% if indoor_ok %}✅ 家の中の依頼も引き受けられます{% else %}③ 玄関先・外の依頼を{{ indoor_unlock_count }}件終えると、家の中の依頼も引き受けられます{% endif %}
+            </li>
+          </ul>
+        </section>
+      {% endif %}
+
       <h2 class="home-title">近くの依頼</h2>
 
       <form method="get" class="search-form">
@@ -82,13 +99,17 @@
       {% for r in help_requests %}
         <div class="request-card">
           <h3>{{ r.title }}</h3>
-          <p class="request-meta">{{ r.area }}</p>
+          <p class="request-meta">{{ r.area }}（{{ r.get_location_type_display }}）</p>
           <p class="request-meta">{{ r.start_at|date:"n/j（D） H:i" }} 〜 {{ r.end_at|date:"H:i" }}</p>
           <a href="{% url 'student_request_detail' r.pk %}">詳しく見る</a>
-          <form method="post" action="{% url 'accept_request' r.pk %}">
-            {% csrf_token %}
-            <button type="submit">引き受ける</button>
-          </form>
+          {% if r.block %}
+            <p class="request-lock">🔒 {{ r.block_message }}</p>
+          {% else %}
+            <form method="post" action="{% url 'accept_request' r.pk %}">
+              {% csrf_token %}
+              <button type="submit">引き受ける</button>
+            </form>
+          {% endif %}
         </div>
       {% empty %}
         <p class="empty-text">現在、募集中の依頼はありません。</p>

@@ -52,6 +52,32 @@
                     <p class="text-red-600 font-bold text-sm mt-2">{{ error }}</p>
                 {% endfor %}
 
+                <!-- 🛡️ 非公開の安心チェック（依頼した方には表示されません） -->
+                <div class="mt-8 border-t border-blue-100 pt-6">
+                    <div class="mb-2 flex items-center gap-2">
+                        <span class="text-green-600 text-xl">🛡️</span>
+                        <span class="text-gray-700 font-bold">安心チェック（非公開）</span>
+                    </div>
+                    <p class="text-xs text-gray-400 mb-4">
+                        ※運営と、次に行く学生の安全のために使います。依頼した方には表示されません。
+                    </p>
+                    {% for radio in safety_form.level %}
+                        <label class="flex items-center gap-2 py-1 text-gray-700">
+                            {{ radio.tag }} {{ radio.choice_label }}
+                        </label>
+                    {% endfor %}
+                    {% for error in safety_form.level.errors %}
+                        <p class="text-red-600 font-bold text-sm mt-2">{{ error }}</p>
+                    {% endfor %}
+                    <label for="{{ safety_form.note.id_for_label }}" class="block text-sm text-gray-600 font-bold mt-4 mb-1">気になったこと（「配慮が必要」「危険」を選んだときは必ず）</label>
+                    <textarea name="{{ safety_form.note.html_name }}" id="{{ safety_form.note.id_for_label }}" rows="3"
+                        class="w-full border-2 border-blue-100 rounded-xl p-3 focus:outline-none focus:border-blue-400 text-gray-700"
+                        placeholder="例：耳が遠いので、大きめの声で話すと伝わりやすかったです。">{{ safety_form.note.value|default_if_none:"" }}</textarea>
+                    {% for error in safety_form.note.errors %}
+                        <p class="text-red-600 font-bold text-sm mt-2">{{ error }}</p>
+                    {% endfor %}
+                </div>
+
                 <button type="submit" class="w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-4 rounded-full text-lg shadow-lg transition-transform transform hover:scale-105 mt-6">
                     記録を保存してホームに戻る
                 </button>
