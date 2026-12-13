@@ -19,7 +19,7 @@ from django.views.decorators.http import require_POST
 
 from .forms import (HelpRequestForm, LearningMemoForm, ReviewForm, SafetyReportForm, SeniorProfileForm,
                     SeniorSignupForm, StudentIdCardForm, StudentProfileForm, StudentSignupForm)
-from . import ai, safety
+from . import ai, geo, safety
 from .models import (Cancellation, ChatMessage, HelpRequest, Review, SafetyReport, SeniorProfile,
                      StudentProfile, TalkTheme)
 
@@ -85,11 +85,13 @@ def live_version(request, kind):
 def request_list(request):
     """近くの依頼一覧（募集中のみ）"""
     area = request.GET.get("area", "")
-    help_requests = _open_requests(area)
+    search = geo.search_params(request.GET)
+    help_requests = geo.filter_requests(list(_open_requests(area)), search)
 
     return render(request, "request_list.html", {
         "help_requests": help_requests,
         "area": area,
+        "search": search,
         "live": _live(request, "open", area),
     })
 
@@ -112,12 +114,17 @@ def accept_request(request, pk):
                 {"next": reverse("student_request_detail", args=[pk])}))
         return redirect("student_home")
     # 募集中で時間が過ぎていないときだけ更新する。2人が同時に押しても、引き受けられるのは1人だけ
+    # 利用制限中の方の依頼は、運営が確認するまで引き受けられない（一覧に出ないのと同じ扱い）
     accepted = HelpRequest.objects.filter(
         pk=pk, status=HelpRequest.Status.OPEN, end_at__gt=timezone.now(),
+    ).exclude(
+        requester__seniorprofile__is_restricted=True,
     ).update(status=HelpRequest.Status.ACCEPTED, helper=request.user,
              helper_released_at=None)
     if not accepted:
-        if help_request.is_expired:
+        if _requester_restricted(help_request):
+            messages.info(request, "この依頼は、現在引き受けられません。")
+        elif help_request.is_expired:
             messages.info(request, "この依頼は希望の時間が過ぎています。")
         else:
             messages.info(request, "この依頼はすでに引き受けられています。")
@@ -137,16 +144,16 @@ _DEFAULT_TALK_THEMES = [
 _FALLBACK_TALK_THEME = "最近うれしかったことや、若いころの思い出を聞かせてください"
 
 
-def _talk_theme_text(help_request):
-    """完了した依頼のトークテーマの文章を作る。
+def _talk_theme_text(help_request, use_ai=True):
+    """依頼のトークテーマの文章を作る。
 
-    AI担当が ai.py に generate_talk_theme(title) を用意したらそれを使い、
-    まだないとき・失敗したときは上の決まった文章から選ぶ。
+    use_ai=True なら ai.generate_talk_theme(title) で作り、使えないとき・失敗したときは
+    上の決まった文章から選ぶ。AIは時間がかかるので、画面を開くたびには呼ばず、
+    _saved_talk_theme() で1回だけ作って保存したものを使う。
     """
-    generate = getattr(ai, "generate_talk_theme", None)
-    if callable(generate):
+    if use_ai:
         try:
-            text = generate(help_request.title)
+            text = ai.generate_talk_theme(help_request.title)
         except Exception:
             text = ""
         if isinstance(text, str) and text.strip():
@@ -156,6 +163,16 @@ def _talk_theme_text(help_request):
         if keyword in help_request.title:
             return theme
     return _FALLBACK_TALK_THEME
+
+
+def _saved_talk_theme(help_request):
+    """依頼のトークテーマ（なければAIで1回だけ作って保存する）"""
+    theme, _ = TalkTheme.objects.get_or_create(
+        help_request=help_request,
+        # 関数で渡すと、まだ保存されていないときだけ呼ばれる（保存済みならAIを呼ばない）
+        defaults={"text": lambda: _talk_theme_text(help_request)},
+    )
+    return theme.text
 
 
 @require_POST
@@ -175,10 +192,7 @@ def _finish_request(help_request):
     with transaction.atomic():
         help_request.status = HelpRequest.Status.DONE
         help_request.save(update_fields=["status"])
-        TalkTheme.objects.get_or_create(
-            help_request=help_request,
-            defaults={"text": _talk_theme_text(help_request)},
-        )
+        _saved_talk_theme(help_request)
         # 保存が確定してから、ご家族へ活動報告を送る
         transaction.on_commit(lambda: safety.notify_family(help_request))
 
@@ -283,7 +297,9 @@ def student_home(request):
         })
     else:
         area = request.GET.get("area", "")
-        help_requests = list(_open_requests(area))
+        # 基準の場所からの距離・空き時間で絞り込む（条件がなければ全部）
+        search = geo.search_params(request.GET)
+        help_requests = geo.filter_requests(list(_open_requests(area)), search)
         # 引き受けられない依頼には、理由（講習がまだ・家の中はまだ など）を付けて表示する
         indoor_ok = safety.indoor_unlocked(request.user)
         for r in help_requests:
@@ -292,6 +308,9 @@ def student_home(request):
         context.update({
             "help_requests": help_requests,
             "area": area,
+            "search": search,
+            "distance_choices": geo.DISTANCE_CHOICES,
+            "geo_attribution": geo.ATTRIBUTION,
             "live": _live(request, "open", area),
             "indoor_ok": indoor_ok,
             "indoor_unlock_count": safety.indoor_unlock_count(),
@@ -463,6 +482,11 @@ def elderly_review(request, pk):
     )
     helper_profile = StudentProfile.objects.filter(user=help_request.helper).first()
     review = Review.objects.filter(help_request=help_request, reviewer=request.user).first()
+
+    if review is None and not help_request.can_thank:
+        # 学生が来る前に押すと依頼が終わってしまうので、まだ送れない
+        messages.info(request, "学生さんが来てから「ありがとう」を送れます。")
+        return redirect("elderly_request_status", pk=help_request.pk)
 
     form = None
     if review is None:
@@ -647,6 +671,10 @@ def save_request(request):
 
     help_request = form.save(commit=False)
     help_request.requester = request.user
+    # 学生が「1km以内」などで探せるように、位置を求めておく（見つからなければ空のまま）
+    point = geo.geocode(help_request.address) or geo.geocode(help_request.area)
+    if point:
+        help_request.latitude, help_request.longitude = point
     help_request.save()
     return redirect("request_received", pk=help_request.pk)
 
@@ -781,9 +809,28 @@ def my_requests(request):
 
 
 # 学生側の依頼詳細ページを表示する関数
+def _requester_restricted(help_request):
+    """依頼した高齢者が、違和感レポートで利用制限中か"""
+    return SeniorProfile.objects.filter(
+        user_id=help_request.requester_id, is_restricted=True).exists()
+
+
 @login_required
 def student_request_detail(request, pk):
+    """依頼の詳細（学生だけ）。
+
+    見られるのは「募集中の依頼」と「自分が引き受けた依頼」だけ。
+    ほかの学生が引き受けた・終わった・取り消された依頼は、依頼した方の名前などが見えないように一覧へ戻す。
+    """
+    if response := _student_only(request):
+        return response
+
     help_request = get_object_or_404(HelpRequest, pk=pk)
+    is_mine = help_request.helper_id == request.user.pk
+    if not is_mine and (help_request.status != HelpRequest.Status.OPEN
+                        or _requester_restricted(help_request)):
+        messages.info(request, "この依頼は、すでに引き受けられているか、募集が終わっています。")
+        return redirect("student_home")
     requester_profile = SeniorProfile.objects.filter(user=help_request.requester).first()
     is_open = help_request.status == HelpRequest.Status.OPEN and not help_request.is_expired
     student = StudentProfile.objects.filter(user=request.user).first()
@@ -791,7 +838,9 @@ def student_request_detail(request, pk):
     return render(request, 'student_request_detail.html', {
         "help_request": help_request,
         "requester_profile": requester_profile,
-        "talk_theme": _talk_theme_text(help_request),
+        # 引き受ける前の見本なので、AIは呼ばず決まった文章を見せる（保存済みならそれを見せる）
+        "talk_theme": (help_request.talk_theme.text if hasattr(help_request, "talk_theme")
+                       else _talk_theme_text(help_request, use_ai=False)),
         "is_open": is_open,
         "can_accept": is_open and block is None,
         "block": block,
@@ -820,7 +869,8 @@ def student_session_active(request, pk):
     return render(request, 'student_session_active.html', {
         "help_request": help_request,
         "requester_profile": SeniorProfile.objects.filter(user=help_request.requester).first(),
-        "talk_theme": _talk_theme_text(help_request),
+        # 初めて開いたときにAIで作って保存し、次からは保存したものを見せる
+        "talk_theme": _saved_talk_theme(help_request),
         "safety_rules": safety.SAFETY_RULES,
     })
 
@@ -994,13 +1044,36 @@ def student_gakuchika(request):
         r.stars = "★" * rating + "☆" * (5 - rating) if rating else ""
 
     average = round(sum(ratings.values()) / len(ratings), 1) if ratings else None
+    profile = StudentProfile.objects.get(user=request.user)
+    today = timezone.localdate()
     return render(request, 'student_gakuchika.html', {
+        "profile": profile,
         "records": records,
         "done_count": len(records),
         "total_stars": sum(ratings.values()),
         "average_rating": average,
         "stats": _student_stats(request.user),
+        # 証明書として見せるための情報
+        "certificate_no": f"KKN-{request.user.pk:05d}-{today:%Y%m%d}",
+        "issued_on": today,
+        "first_on": timezone.localtime(records[-1].start_at).date() if records else None,
+        "last_on": timezone.localtime(records[0].start_at).date() if records else None,
+        "total_hours": _activity_hours(records),
     })
+
+
+def _activity_hours(records):
+    """活動時間の合計（時間、小数1けた）。
+
+    「着きました」〜「無事に終わりました」の記録があればその時間、なければ依頼の予定の時間で数える。
+    """
+    total = timedelta()
+    for r in records:
+        if r.checked_in_at and r.checked_out_at and r.checked_out_at > r.checked_in_at:
+            total += r.checked_out_at - r.checked_in_at
+        else:
+            total += r.end_at - r.start_at
+    return round(total.total_seconds() / 3600, 1)
 
 
 # 高齢者の履歴ページを表示する関数
