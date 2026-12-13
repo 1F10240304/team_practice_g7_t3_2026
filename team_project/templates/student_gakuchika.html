@@ -9,11 +9,31 @@
     <!-- Tailwind CSSの読み込み -->
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="{% static 'css/style.css' %}">
+    <style>
+        /* 印刷・PDF保存のとき: 画面用の部品を消して、A4 に収める */
+        @page { size: A4; margin: 12mm; }
+        @media print {
+            body { background: white !important; font-size: 13px; }
+            .no-print { display: none !important; }
+            .print-card { box-shadow: none !important; border-color: #9ca3af !important; }
+            .print-avoid-break { break-inside: avoid; }
+            main { max-width: none !important; padding: 0 !important; }
+            /* 1枚に収まるよう、印刷のときだけ余白を詰める */
+            main > div:first-child { margin-bottom: 12px !important; }
+            .print-card { padding: 14px 18px !important; margin-bottom: 12px !important; }
+            .print-card h3 { margin-bottom: 10px !important; }
+            .print-card .grid { gap: 10px !important; margin-bottom: 10px !important; }
+            .print-card .grid > div { padding: 8px !important; }
+            .print-card .text-3xl { font-size: 24px !important; line-height: 1.2 !important; }
+            .space-y-4 > * + * { margin-top: 8px !important; }
+            .print-footer { margin-top: 12px !important; }
+        }
+    </style>
 </head>
 <body class="bg-blue-50 text-gray-800 font-sans antialiased min-h-screen flex flex-col">
 
     <!-- ヘッダー -->
-    <header class="bg-white shadow-sm py-4 px-6 text-center border-b border-blue-100 flex justify-between items-center relative">
+    <header class="no-print bg-white shadow-sm py-4 px-6 text-center border-b border-blue-100 flex justify-between items-center relative">
         <!-- 戻るボタン（左上） -->
         <a href="{% url 'student_mypage' %}" class="absolute left-6 text-gray-400 hover:text-blue-500 text-2xl font-bold transition">
             ←
@@ -26,16 +46,46 @@
         
         <div class="mb-8 w-full text-center">
             <h2 class="text-2xl font-bold text-gray-700 mb-2">多世代交流・活動証明書</h2>
-            <p class="text-gray-500 text-sm">
+            <p class="no-print text-gray-500 text-sm">
                 あなたのこれまでの地域貢献と、世代間交流の記録です。<br>
                 就職活動などの自己PR（ガクチカ）に活用できます。
             </p>
+            <!-- 印刷画面で「PDFに保存」を選ぶと、PDFにもできる -->
+            <button type="button" onclick="window.print()"
+                    class="no-print mt-4 bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-6 rounded-full shadow">
+                🖨️ 印刷・PDFで保存
+            </button>
+        </div>
+
+        <!-- ==============================================
+             ⓪ 証明の対象（氏名・大学・証明番号）
+        ============================================== -->
+        <div class="print-card print-avoid-break bg-white rounded-xl p-6 shadow-md border border-gray-200 w-full mb-6">
+            <dl class="grid grid-cols-3 gap-y-2 text-sm">
+                <dt class="text-gray-500 font-bold">氏名</dt>
+                <dd class="col-span-2 font-bold text-gray-800">{{ profile.name }}</dd>
+                <dt class="text-gray-500 font-bold">大学・学年</dt>
+                <dd class="col-span-2 text-gray-800">{{ profile.university }}</dd>
+                <dt class="text-gray-500 font-bold">活動期間</dt>
+                <dd class="col-span-2 text-gray-800">
+                    {% if first_on %}{{ first_on|date:"Y年n月j日" }} 〜 {{ last_on|date:"Y年n月j日" }}{% else %}―{% endif %}
+                </dd>
+                <dt class="text-gray-500 font-bold">本人確認</dt>
+                <dd class="col-span-2 text-gray-800">
+                    {% if profile.id_verified %}学生証を運営が確認済み{% else %}確認中{% endif %}
+                    {% if profile.training_completed_at %}／安心講習 修了（{{ profile.training_completed_at|date:"Y年n月j日" }}）{% endif %}
+                </dd>
+                <dt class="text-gray-500 font-bold">証明番号</dt>
+                <dd class="col-span-2 text-gray-800 font-mono">{{ certificate_no }}</dd>
+                <dt class="text-gray-500 font-bold">発行日</dt>
+                <dd class="col-span-2 text-gray-800">{{ issued_on|date:"Y年n月j日" }}</dd>
+            </dl>
         </div>
 
         <!-- ==============================================
              ① 総合実績（サマリー）の公式証明書風カード
         ============================================== -->
-        <div class="bg-white rounded-xl p-8 shadow-md border border-gray-200 w-full mb-8 relative">
+        <div class="print-card print-avoid-break bg-white rounded-xl p-8 shadow-md border border-gray-200 w-full mb-8 relative">
             <!-- ちょっと公式っぽいリボン装飾 -->
             <div class="absolute top-0 right-0 bg-orange-500 text-white text-xs font-bold px-3 py-1 rounded-bl-lg rounded-tr-xl">
                 公式記録
@@ -45,12 +95,19 @@
                 活動実績サマリー
             </h3>
 
-            <div class="grid grid-cols-2 gap-6 mb-6">
+            <div class="grid grid-cols-3 gap-4 mb-6">
                 <!-- 累計サポート回数 -->
                 <div class="bg-blue-50 rounded-lg p-4 text-center">
                     <p class="text-sm text-gray-500 font-bold mb-1">地域サポート回数</p>
                     <p class="text-3xl font-black text-blue-600">
                         {{ done_count }}<span class="text-lg font-bold text-gray-500 ml-1">回</span>
+                    </p>
+                </div>
+                <!-- 活動時間の合計 -->
+                <div class="bg-green-50 rounded-lg p-4 text-center">
+                    <p class="text-sm text-gray-500 font-bold mb-1">活動時間の合計</p>
+                    <p class="text-3xl font-black text-green-600">
+                        {{ total_hours }}<span class="text-lg font-bold text-gray-500 ml-1">時間</span>
                     </p>
                 </div>
                 <!-- 獲得した星（評価） -->
@@ -79,7 +136,7 @@
 
             <div class="space-y-4">
                 {% for r in records %}
-                <div class="bg-white rounded-xl p-5 shadow-sm border border-gray-100">
+                <div class="print-card print-avoid-break bg-white rounded-xl p-5 shadow-sm border border-gray-100">
                     <div class="flex justify-between items-start mb-3">
                         <div>
                             <p class="text-xs text-blue-500 font-bold mb-1">{{ r.start_at|date:"Y年n月j日" }}</p>
@@ -90,7 +147,7 @@
                     {% if r.learning_memo %}
                     <div class="bg-gray-50 p-3 rounded text-sm text-gray-600 leading-relaxed border-l-4 border-orange-400">{{ r.learning_memo|linebreaksbr }}</div>
                     {% else %}
-                    <a href="{% url 'student_review' r.pk %}" class="text-sm text-blue-500 underline font-medium">学びを記録する</a>
+                    <a href="{% url 'student_review' r.pk %}" class="no-print text-sm text-blue-500 underline font-medium">学びを記録する</a>
                     {% endif %}
                 </div>
                 {% empty %}
@@ -99,6 +156,9 @@
             </div>
         </div>
 
+        <p class="print-footer text-xs text-gray-400 mt-8 text-center">
+            この証明書は、多世代交流アプリ「ここにいるよ」の活動記録（依頼の完了・高齢者からの評価・学生の学びメモ）をもとに発行しています。
+        </p>
     </main>
 
 </body>

@@ -59,7 +59,7 @@
                         <p class="my-request-theme">💡 お話のきっかけ：{{ r.talk_theme.text }}</p>
                     {% endif %}
                 {% endif %}
-                {% if r.helper and r.status != "open" and not r.reviewed %}
+                {% if r.can_thank and not r.reviewed %}
                     <a href="{% url 'elderly_review' r.pk %}" class="my-request-thanks">ありがとうを送る</a>
                 {% endif %}
             </div>

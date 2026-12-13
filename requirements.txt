@@ -1,0 +1,10 @@
+# 開発・本番の両方で使う
+Django==6.1.1
+asgiref==3.12.1
+sqlparse==0.6.0
+tzdata==2026.3
+
+# 本番（VPS）で使う
+gunicorn==27.0.1          # Django を動かすサーバー（Linux 用。Windows では動かない）
+whitenoise==6.12.0        # CSS・JS を Gunicorn から配る
+psycopg[binary]==3.3.10   # PostgreSQL につなぐ
