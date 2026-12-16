@@ -19,7 +19,7 @@ urlpatterns = [
     path("mypage/student/gakuchika/", views.student_gakuchika, name="student_gakuchika"),
     path("training/", views.student_training, name="student_training"),  # 安心講習
     # 依頼を探す → 詳細 → 引き受ける → 活動中 → 到着・終了 → 完了報告 → 高齢者への評価
-    path("requests/", views.request_list, name="request_list"),
+    path("requests/", views.request_list, name="request_list"),  # 前のURL（学生ホームへ移す）
     path("requests/<int:pk>/detail/", views.student_request_detail, name="student_request_detail"),
     path("requests/<int:pk>/accept/", views.accept_request, name="accept_request"),
     path("requests/<int:pk>/active/", views.student_session_active, name="student_session_active"),

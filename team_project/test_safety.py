@@ -47,6 +47,40 @@ class SafetyTestBase(TestCase):
         return self.client.post(reverse("accept_request", args=[help_request.pk]))
 
 
+class RequestDetailButtonTests(SafetyTestBase):
+    """依頼の詳細画面の「引き受ける」ボタン"""
+
+    def _detail(self):
+        return self.client.get(reverse("student_request_detail", args=[self.entrance.pk]))
+
+    def test_準備ができていれば詳細画面から引き受けられる(self):
+        self._make_ready()
+        accept_url = reverse("accept_request", args=[self.entrance.pk])
+        self.assertContains(self._detail(), f'action="{accept_url}"')
+        self.assertRedirects(self._accept(self.entrance), reverse("chat", args=[self.entrance.pk]))
+        self.entrance.refresh_from_db()
+        self.assertEqual(self.entrance.helper, self.student)
+
+    def test_準備がまだなら押せないボタンと理由が出る(self):
+        response = self._detail()
+        self.assertContains(response, "この依頼を引き受ける")
+        self.assertContains(response, "disabled")
+        self.assertContains(response, safety.block_message("training"))
+        self.assertNotContains(response, reverse("accept_request", args=[self.entrance.pk]))
+
+    def test_講習へ移されたときは理由が出る(self):
+        response = self.client.post(reverse("accept_request", args=[self.entrance.pk]), follow=True)
+        self.assertContains(response, safety.block_message("training"))
+
+    def test_時間が過ぎた依頼はその理由が出る(self):
+        now = timezone.now()
+        HelpRequest.objects.filter(pk=self.entrance.pk).update(
+            start_at=now - timedelta(hours=2), end_at=now - timedelta(hours=1))
+        response = self._detail()
+        self.assertContains(response, "希望の時間が過ぎています")
+        self.assertNotContains(response, "この依頼を引き受ける")
+
+
 class TrainingTests(SafetyTestBase):
     """安心講習: 全問正解するまで依頼を引き受けられない"""
 
@@ -140,7 +174,7 @@ class AcceptGateTests(SafetyTestBase):
     def test_詳細画面では講習への案内が出る(self):
         response = self.client.get(reverse("student_request_detail", args=[self.entrance.pk]))
         self.assertContains(response, "安心講習を受ける")
-        self.assertNotContains(response, "この依頼を引き受ける")
+        self.assertNotContains(response, reverse("accept_request", args=[self.entrance.pk]))
 
 
 class LocationTypeFormTests(SafetyTestBase):

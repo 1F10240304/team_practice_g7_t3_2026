@@ -299,8 +299,16 @@ class StudentHomeRequestTests(TestCase):
     def test_一覧から依頼の詳細へ行ける(self):
         detail_url = reverse("student_request_detail", args=[self.setagaya.pk])
         self.assertContains(self.client.get(reverse("student_home")), f'href="{detail_url}"')
-        self.assertContains(self.client.get(reverse("request_list")), f'href="{detail_url}"')
         self.assertContains(self.client.get(detail_url), "電球の交換")
+
+    def test_詳細からホームに戻れる(self):
+        response = self.client.get(reverse("student_request_detail", args=[self.setagaya.pk]))
+        self.assertContains(response, "ホームに戻る")
+        self.assertContains(response, f'href="{reverse("student_home")}"')
+        self.assertNotContains(response, f'href="{reverse("request_list")}"')
+
+    def test_前の依頼一覧のURLはホームへ移る(self):
+        self.assertRedirects(self.client.get(reverse("request_list")), reverse("student_home"))
 
     def test_引き受けるとチャット画面に移動する(self):
         response = self.client.post(reverse("accept_request", args=[self.setagaya.pk]))
@@ -811,7 +819,7 @@ class ElderlyRequestFlowTests(TestCase):
         self.client.post(reverse("save_request"), self.save_data)
         help_request = HelpRequest.objects.get()
         self.client.force_login(self.student)
-        for url in [reverse("student_home"), reverse("request_list"),
+        for url in [reverse("student_home"),
                     reverse("student_request_detail", args=[help_request.pk])]:
             with self.subTest(url=url):
                 response = self.client.get(url)
@@ -1860,7 +1868,6 @@ class LiveUpdateTests(TestCase):
             (self.senior, reverse("elderly_request_status", args=[self.help_request.pk]), "senior"),
             (self.senior, reverse("my_requests"), "senior"),
             (self.student, reverse("student_home"), "open"),
-            (self.student, reverse("request_list"), "open"),
             (self.student, reverse("student_home") + "?tab=accepted", "student"),
         ]
         for user, url, kind in pages:
@@ -1926,11 +1933,9 @@ class ExpiredRequestTests(TestCase):
 
     def test_学生の一覧に時間が過ぎた依頼は出ない(self):
         self.client.force_login(self.student)
-        for name in ["student_home", "request_list"]:
-            with self.subTest(name=name):
-                response = self.client.get(reverse(name))
-                self.assertContains(response, "明日のお願い")
-                self.assertNotContains(response, "昨日のお願い")
+        response = self.client.get(reverse("student_home"))
+        self.assertContains(response, "明日のお願い")
+        self.assertNotContains(response, "昨日のお願い")
 
     def test_時間が過ぎた依頼は引き受けられない(self):
         self.client.force_login(self.student)

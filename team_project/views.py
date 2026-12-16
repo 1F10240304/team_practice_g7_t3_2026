@@ -84,17 +84,8 @@ def live_version(request, kind):
 
 @login_required
 def request_list(request):
-    """近くの依頼一覧（募集中のみ）"""
-    area = request.GET.get("area", "")
-    search = geo.search_params(request.GET)
-    help_requests = geo.filter_requests(list(_open_requests(area)), search)
-
-    return render(request, "request_list.html", {
-        "help_requests": help_requests,
-        "area": area,
-        "search": search,
-        "live": _live(request, "open", area),
-    })
+    """前の「近くの依頼」のURL。同じ一覧が学生ホームにあるので、そちらへ移す"""
+    return redirect("student_home")
 
 
 @require_POST
