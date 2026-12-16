@@ -142,6 +142,20 @@ _ID_CARD_EXTENSIONS = (".jpg", ".jpeg", ".png", ".heic", ".pdf")
 _ID_CARD_MAX_BYTES = 5 * 1024 * 1024
 
 
+class StudentIdRejectForm(forms.Form):
+    """学生証の差し戻し（運営が選んだ理由を、そのまま学生に見せる）"""
+    REASONS = [
+        "写真がぼやけていて、文字が読めませんでした。",
+        "学生証の一部が写っていませんでした。",
+        "登録された名前・大学と、学生証の内容が違っていました。",
+        "学生証の有効期限が切れていました。",
+        "学生証ではない画像でした。",
+    ]
+    reason = forms.ChoiceField(
+        label="差し戻す理由", choices=[("", "理由を選ぶ")] + [(r, r) for r in REASONS],
+        error_messages={"required": "差し戻す理由を選んでください。"})
+
+
 class StudentIdCardForm(forms.ModelForm):
     """学生証の登録（運営が目で確認してから、依頼を引き受けられるようになる）"""
     class Meta:

@@ -18,7 +18,8 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .forms import (HelpRequestForm, LearningMemoForm, ReviewForm, SafetyReportForm, SeniorProfileForm,
-                    SeniorSignupForm, StudentIdCardForm, StudentProfileForm, StudentSignupForm)
+                    SeniorSignupForm, StudentIdCardForm, StudentIdRejectForm, StudentProfileForm,
+                    StudentSignupForm)
 from . import ai, safety
 from .models import (Cancellation, ChatMessage, HelpRequest, Review, SafetyReport, SeniorProfile,
                      StudentProfile, TalkTheme)
@@ -245,8 +246,9 @@ def senior_signup(request):
 
 @login_required
 def home(request):
-    """役割に応じたホームへ振り分ける（役割がなければ新規登録へ）"""
-    return redirect(_home_url_name(request.user) or "select_role")
+    """役割に応じたホームへ振り分ける（役割がなければ、運営は学生証の確認へ、ほかは新規登録へ）"""
+    fallback = "staff_student_ids" if request.user.is_staff else "select_role"
+    return redirect(_home_url_name(request.user) or fallback)
 
 
 @login_required
@@ -348,6 +350,7 @@ def student_mypage(request):
         if id_form.is_valid():
             profile = id_form.save(commit=False)
             profile.id_verified = False  # 新しい学生証は、運営がもう一度確認する
+            profile.id_reject_reason = ""
             profile.save()
             messages.success(request, "学生証を受け付けました。運営の確認が終わるまでお待ちください。")
             return redirect("student_mypage")
@@ -372,6 +375,49 @@ def student_id_card(request, pk):
     if not profile.student_id_card:
         raise Http404
     return FileResponse(profile.student_id_card.open("rb"))
+
+
+def _waiting_student_ids():
+    """運営の確認を待っている学生証（差し戻して再提出を待っているものは含めない）"""
+    return StudentProfile.objects.exclude(student_id_card="").filter(
+        id_verified=False, id_reject_reason="")
+
+
+@staff_member_required
+def staff_student_ids(request):
+    """運営: 確認待ちの学生証の一覧"""
+    profiles = list(_waiting_student_ids().select_related("user").order_by("pk"))
+    for profile in profiles:
+        # HEIC と PDF は画面に埋め込めないので、リンクで開いてもらう
+        profile.can_preview = profile.student_id_card.name.lower().endswith((".jpg", ".jpeg", ".png"))
+    return render(request, "staff_student_ids.html", {
+        "profiles": profiles, "reject_form": StudentIdRejectForm(auto_id=False)})
+
+
+@require_POST
+@staff_member_required
+def review_student_id(request, pk):
+    """運営: 学生証を承認する、または理由をつけて差し戻す"""
+    profile = get_object_or_404(StudentProfile, pk=pk)
+    if request.POST.get("action") == "approve":
+        changes = {"id_verified": True}
+        done = f"{profile.name} さんの学生証を承認しました。"
+    else:
+        form = StudentIdRejectForm(request.POST)
+        if not form.is_valid():
+            messages.error(request, "差し戻す理由を選んでください。")
+            return redirect("staff_student_ids")
+        changes = {"id_reject_reason": form.cleaned_data["reason"]}
+        done = f"{profile.name} さんの学生証を差し戻しました。"
+
+    # 画面を開いたあとに差し替えられた画像や、ほかの運営が確認し終えたものは変更しない
+    updated = _waiting_student_ids().filter(
+        pk=pk, student_id_card=request.POST.get("card", "")).update(**changes)
+    if updated:
+        messages.success(request, done)
+    else:
+        messages.error(request, "学生証が差し替えられたか、すでに確認が終わっています。もう一度ご確認ください。")
+    return redirect("staff_student_ids")
 
 
 @login_required

@@ -54,7 +54,7 @@ class StudentProfileAdmin(admin.ModelAdmin):
 
     @admin.action(description="学生証を確認済みにする")
     def verify_id(self, request, queryset):
-        queryset.exclude(student_id_card="").update(id_verified=True)
+        queryset.exclude(student_id_card="").update(id_verified=True, id_reject_reason="")
 
     @admin.action(description="利用制限を解除する")
     def lift_restriction(self, request, queryset):

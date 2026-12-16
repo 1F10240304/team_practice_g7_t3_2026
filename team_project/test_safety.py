@@ -11,6 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from . import safety
+from .forms import StudentIdRejectForm
 from .models import HelpRequest, SafetyReport, SeniorProfile, StudentProfile
 
 User = get_user_model()
@@ -355,3 +356,60 @@ class StudentIdCardTests(SafetyTestBase):
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(b"".join(response.streaming_content), b"image")
+
+    def _login_staff(self):
+        self.client.force_login(User.objects.create_user(
+            username="staff", password="pass", is_staff=True))
+
+    def _review(self, **data):
+        data.setdefault("card", self.profile.student_id_card.name)
+        return self.client.post(reverse("review_student_id", args=[self.profile.pk]), data, follow=True)
+
+    def test_運営でなければ確認ページを使えない(self):
+        self._upload()
+        self.profile.refresh_from_db()
+        self.assertEqual(self.client.get(reverse("staff_student_ids")).status_code, 302)
+        self._review(action="approve")
+        self.profile.refresh_from_db()
+        self.assertFalse(self.profile.id_verified)
+
+    def test_運営が承認すると確認済みになる(self):
+        self._upload()
+        self.profile.refresh_from_db()
+        self._login_staff()
+        self.assertRedirects(self.client.get(reverse("home")), reverse("staff_student_ids"))
+        self.assertContains(self.client.get(reverse("staff_student_ids")), "山田太郎")
+        self.assertContains(self._review(action="approve"), "確認待ちの学生証はありません")
+        self.profile.refresh_from_db()
+        self.assertTrue(self.profile.id_verified)
+
+    def test_差し戻すと理由が学生に表示され再提出できる(self):
+        self._upload()
+        self.profile.refresh_from_db()
+        self._login_staff()
+        reason = StudentIdRejectForm.REASONS[0]
+        self.assertContains(self._review(action="reject", reason=reason), "確認待ちの学生証はありません")
+        self.client.force_login(self.student)
+        self.assertContains(self.client.get(reverse("student_mypage")), reason)
+        self.assertContains(self.client.get(reverse("student_home")), "学生証をもう一度送ってください")
+        self._upload(name="new.jpg")
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.id_reject_reason, "")
+        self.assertFalse(self.profile.id_verified)
+
+    def test_理由を選ばないと差し戻せない(self):
+        self._upload()
+        self.profile.refresh_from_db()
+        self._login_staff()
+        self.assertContains(self._review(action="reject", reason=""), "差し戻す理由を選んでください")
+        self.assertContains(self.client.get(reverse("staff_student_ids")), "山田太郎")
+
+    def test_見ていない学生証は承認されない(self):
+        self._upload()
+        self.profile.refresh_from_db()
+        old_card = self.profile.student_id_card.name
+        self._upload(name="new.jpg")
+        self._login_staff()
+        self.assertContains(self._review(action="approve", card=old_card), "差し替えられたか")
+        self.profile.refresh_from_db()
+        self.assertFalse(self.profile.id_verified)

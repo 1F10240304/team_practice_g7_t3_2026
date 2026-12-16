@@ -87,6 +87,7 @@
             </li>
             <li class="{% if profile.id_verified %}is-done{% endif %}">
               {% if profile.id_verified %}✅ 学生証を確認済み
+              {% elif profile.id_reject_reason %}② <a href="{% url 'student_mypage' %}">学生証をもう一度送ってください</a>
               {% elif profile.student_id_card %}② 学生証を運営が確認しています
               {% else %}② <a href="{% url 'student_mypage' %}">学生証を登録する</a>{% endif %}
             </li>

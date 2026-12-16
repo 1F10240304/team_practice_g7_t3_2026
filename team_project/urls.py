@@ -49,6 +49,9 @@ urlpatterns = [
     path("requests/<int:pk>/check-out/", views.check_out, name="check_out"),
     # 安心講習（ルールの確認クイズ）
     path("training/", views.student_training, name="student_training"),
+    # 学生証の確認（運営だけが見られる）
+    path("staff/student-ids/", views.staff_student_ids, name="staff_student_ids"),
+    path("staff/student-ids/<int:pk>/review/", views.review_student_id, name="review_student_id"),
     # 学生証の画像（運営だけが見られる）
     path("staff/student-id/<int:pk>/", views.student_id_card, name="student_id_card"),
     # 学生マイページの下あたりに追加

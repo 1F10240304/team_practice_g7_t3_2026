@@ -87,6 +87,8 @@ class StudentProfile(models.Model):
     # 学生証の画像。公開URLでは配らず、運営（スタッフ）だけが見られる
     student_id_card = models.FileField("学生証", upload_to="student_ids/", blank=True)
     id_verified = models.BooleanField("学生証を確認済み", default=False)
+    # 運営が差し戻した理由（学生に見せる）。空でなければ、学生の再提出を待っている
+    id_reject_reason = models.CharField("学生証を差し戻した理由", max_length=100, blank=True)
     # 違和感レポートが重なったとき、運営が確認するまで引き受けを止める
     is_restricted = models.BooleanField("利用を制限中", default=False)
 
