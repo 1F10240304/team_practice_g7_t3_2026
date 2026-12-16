@@ -30,15 +30,15 @@
         }
     </style>
 </head>
-<body class="bg-blue-50 text-gray-800 font-sans antialiased min-h-screen flex flex-col">
+<body class="bg-orange-50 text-gray-800 font-sans antialiased min-h-screen flex flex-col">
 
     <!-- ヘッダー -->
-    <header class="no-print bg-white shadow-sm py-4 px-6 text-center border-b border-blue-100 flex justify-between items-center relative">
+    <header class="no-print bg-white shadow-sm py-4 px-6 text-center border-b border-orange-100 flex justify-between items-center relative">
         <!-- 戻るボタン（左上） -->
-        <a href="{% url 'student_mypage' %}" class="absolute left-6 text-gray-400 hover:text-blue-500 text-2xl font-bold transition">
+        <a href="{% url 'student_mypage' %}" class="absolute left-6 text-gray-400 hover:text-orange-500 text-2xl font-bold transition">
             ←
         </a>
-        <h1 class="text-xl font-bold text-blue-500 tracking-wider mx-auto">ここにいるよ</h1>
+        <h1 class="text-xl font-bold text-orange-500 tracking-wider mx-auto">ここにいるよ</h1>
     </header>
 
     <!-- メインコンテンツ -->
@@ -52,7 +52,7 @@
             </p>
             <!-- 印刷画面で「PDFに保存」を選ぶと、PDFにもできる -->
             <button type="button" onclick="window.print()"
-                    class="no-print mt-4 bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-6 rounded-full shadow">
+                    class="no-print mt-4 bg-orange-500 hover:bg-orange-600 text-white font-bold py-2 px-6 rounded-full shadow">
                 🖨️ 印刷・PDFで保存
             </button>
         </div>
@@ -91,15 +91,15 @@
                 公式記録
             </div>
 
-            <h3 class="text-xl font-bold text-gray-800 mb-6 border-b-2 border-blue-500 pb-2 inline-block">
+            <h3 class="text-xl font-bold text-gray-800 mb-6 border-b-2 border-orange-500 pb-2 inline-block">
                 活動実績サマリー
             </h3>
 
             <div class="grid grid-cols-3 gap-4 mb-6">
                 <!-- 累計サポート回数 -->
-                <div class="bg-blue-50 rounded-lg p-4 text-center">
+                <div class="bg-orange-50 rounded-lg p-4 text-center">
                     <p class="text-sm text-gray-500 font-bold mb-1">地域サポート回数</p>
-                    <p class="text-3xl font-black text-blue-600">
+                    <p class="text-3xl font-black text-orange-600">
                         {{ done_count }}<span class="text-lg font-bold text-gray-500 ml-1">回</span>
                     </p>
                 </div>
@@ -139,7 +139,7 @@
                 <div class="print-card print-avoid-break bg-white rounded-xl p-5 shadow-sm border border-gray-100">
                     <div class="flex justify-between items-start mb-3">
                         <div>
-                            <p class="text-xs text-blue-500 font-bold mb-1">{{ r.start_at|date:"Y年n月j日" }}</p>
+                            <p class="text-xs text-orange-500 font-bold mb-1">{{ r.start_at|date:"Y年n月j日" }}</p>
                             <p class="text-sm font-bold text-gray-800">{{ r.title }}</p>
                         </div>
                         {% if r.stars %}<div class="text-orange-400 text-sm">{{ r.stars }}</div>{% endif %}
@@ -147,7 +147,7 @@
                     {% if r.learning_memo %}
                     <div class="bg-gray-50 p-3 rounded text-sm text-gray-600 leading-relaxed border-l-4 border-orange-400">{{ r.learning_memo|linebreaksbr }}</div>
                     {% else %}
-                    <a href="{% url 'student_review' r.pk %}" class="no-print text-sm text-blue-500 underline font-medium">学びを記録する</a>
+                    <a href="{% url 'student_review' r.pk %}" class="no-print text-sm text-orange-500 underline font-medium">学びを記録する</a>
                     {% endif %}
                 </div>
                 {% empty %}

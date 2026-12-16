@@ -82,7 +82,7 @@
     white-space: pre-wrap;
 }
 .profile-list dd.is-empty {
-    color: #9ca3af;
+    color: #4b5563;
 }
 
 /* 編集フォーム（{{ form.as_p }} で出る項目） */

@@ -48,7 +48,7 @@
                     <p class="my-request-status status-accepted">
                         🤝 {{ r.helper.studentprofile.name|default:"学生" }} さんが来てくれます
                     </p>
-                    {% if r.helper_stats %}{% include "_student_stats.html" with stats=r.helper_stats %}{% endif %}
+                    {% if r.helper_stats %}{% include "_student_stats.html" with stats=r.helper_stats plain=True %}{% endif %}
                     <a href="{% url 'elderly_request_status' r.pk %}" class="my-request-link">ようすを見る</a>
                 {% elif r.status == "canceled" %}
                     <p class="my-request-status status-canceled">✖ 取り消しました</p>

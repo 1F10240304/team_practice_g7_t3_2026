@@ -244,6 +244,8 @@ class Cancellation(models.Model):
         related_name="cancellations",
     )
     is_last_minute = models.BooleanField("直前キャンセル", default=False)
+    # 体調不良など、やむを得ない事情。記録は残すが、キャンセル率・直前キャンセルの回数には数えない
+    is_unavoidable = models.BooleanField("やむを得ない事情", default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

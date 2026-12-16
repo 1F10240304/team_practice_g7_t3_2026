@@ -912,11 +912,24 @@ class StudentReportTests(TestCase):
         self.client.post(self.url, {"level": "safe", "learning_memo": "学びました"})
         self.assertEqual(StudentProfile.objects.get(user=self.student).name, "山田太郎")
 
-    def test_空のままでは送れない(self):
+    def test_学びメモは書かなくても送れる(self):
         response = self.client.post(self.url, {"level": "safe", "learning_memo": "  "})
-        self.assertContains(response, "ひとこと書いてください")
+        self.assertRedirects(response, reverse("student_home"))
+        self.help_request.refresh_from_db()
+        self.assertEqual(self.help_request.status, HelpRequest.Status.DONE)
+        self.assertEqual(self.help_request.learning_memo.strip(), "")
+
+    def test_安心チェックを選ばないと送れない(self):
+        response = self.client.post(self.url, {"learning_memo": "学びました"})
+        self.assertContains(response, "安心チェックを選んでください")
         self.help_request.refresh_from_db()
         self.assertEqual(self.help_request.status, HelpRequest.Status.ACCEPTED)
+
+    def test_安心チェックに英語の空の選択肢が出ない(self):
+        response = self.client.get(self.url)
+        self.assertNotContains(response, "Select an option")
+        self.assertNotContains(response, "---------")
+        self.assertEqual(len(list(response.context["safety_form"]["level"])), 3)
 
     def test_完了後も学びメモを書き直せる(self):
         self.client.post(self.url, {"level": "safe", "learning_memo": "最初のメモ"})
@@ -1423,8 +1436,9 @@ class StudentReliabilityTests(TestCase):
         self.client.force_login(self.senior)
         response = self.client.get(reverse("elderly_home"))
         self.assertContains(response, "山田太郎")
-        self.assertContains(response, "キャンセル率")
-        self.assertContains(response, "直前キャンセル")
+        self.assertContains(response, "約束の取りやめ")
+        self.assertContains(response, "前日以内の取りやめ")
+        self.assertNotContains(response, "キャンセル率")
         self.assertContains(response, "50")
 
     def test_高齢者の待機画面の学生カードに実績が出る(self):
@@ -1433,14 +1447,14 @@ class StudentReliabilityTests(TestCase):
         current = self._request(title="いまの依頼")
         self.client.force_login(self.senior)
         response = self.client.get(reverse("elderly_request_status", args=[current.pk]))
-        self.assertContains(response, "キャンセル率")
+        self.assertContains(response, "約束の取りやめ")
         self.assertEqual(response.context["helper_stats"]["last_minute_count"], 1)
 
     def test_お願いした一覧に引き受けた学生の実績が出る(self):
         self._request(status=HelpRequest.Status.DONE)
         self._request(title="いまの依頼")
         self.client.force_login(self.senior)
-        self.assertContains(self.client.get(reverse("my_requests")), "キャンセル率")
+        self.assertContains(self.client.get(reverse("my_requests")), "約束の取りやめ")
 
     def test_はじめての学生はそう表示される(self):
         self._request()
@@ -1450,7 +1464,7 @@ class StudentReliabilityTests(TestCase):
     def test_学生が決まっていない依頼には実績を出さない(self):
         self._request(status=HelpRequest.Status.OPEN, helper=None)
         self.client.force_login(self.senior)
-        self.assertNotContains(self.client.get(reverse("elderly_home")), "キャンセル率")
+        self.assertNotContains(self.client.get(reverse("elderly_home")), "約束の取りやめ")
 
     def test_高齢者の画面に出るのは引き受けた学生の分だけ(self):
         self._release(self._request(hours_from_now=2, title="前の依頼"))
@@ -1458,7 +1472,163 @@ class StudentReliabilityTests(TestCase):
         self.client.force_login(self.senior)
         response = self.client.get(reverse("elderly_home"))
         self.assertContains(response, "鈴木")
-        self.assertNotContains(response, "キャンセル率 <b>100</b>")
+        self.assertNotContains(response, "約束の取りやめ <b>1</b>回（<b>100</b>%）")
+
+
+class PersonaFeedbackTests(TestCase):
+    """ペルソナ評価（12/16）で挙がった指摘のうち、すぐ直せたもの"""
+
+    def setUp(self):
+        self.student = User.objects.create_user(username="student", password="pass")
+        StudentProfile.objects.create(user=self.student, name="山田太郎", university="東洋大学")
+        self.senior = User.objects.create_user(username="senior", password="pass")
+        SeniorProfile.objects.create(user=self.senior, name="佐藤花子", area="東京都北区")
+        start = timezone.now() + timedelta(days=3)
+        self.help_request = HelpRequest.objects.create(
+            title="電球の交換をお願いしたいです", area="東京都北区", requester=self.senior,
+            start_at=start, end_at=start + timedelta(hours=2),
+            status=HelpRequest.Status.ACCEPTED, helper=self.student)
+
+    # ---- 学生側
+    def test_依頼詳細の一覧に戻るは学生ホームへ(self):
+        self.client.force_login(self.student)
+        response = self.client.get(reverse("student_request_detail", args=[self.help_request.pk]))
+        self.assertContains(response, f'href="{reverse("student_home")}"')
+        self.assertNotContains(response, f'href="{reverse("request_list")}"')
+
+    def test_講習Q2の選択肢は途中で切れていない(self):
+        from .safety import TRAINING_QUIZ
+        for q in TRAINING_QUIZ:
+            for choice in q["choices"]:
+                self.assertGreaterEqual(len(choice), 6, choice)
+
+    # ---- 体調不良などのキャンセル
+    def _release(self, data=None):
+        self.client.force_login(self.student)
+        return self.client.post(
+            reverse("student_release_request", args=[self.help_request.pk]), data or {})
+
+    def test_やむを得ない事情のチェックが確認画面に出る(self):
+        self.client.force_login(self.student)
+        response = self.client.get(reverse("student_release_request", args=[self.help_request.pk]))
+        self.assertContains(response, 'name="unavoidable"')
+        self.assertContains(response, "やむを得ない事情")
+
+    def test_やむを得ない事情のキャンセルは数えない(self):
+        self._release({"unavoidable": "on"})
+        cancellation = Cancellation.objects.get()
+        self.assertTrue(cancellation.is_unavoidable)
+        from .views import _student_stats
+        stats = _student_stats(self.student)
+        self.assertEqual(stats["canceled_count"], 0)
+        self.assertEqual(stats["last_minute_count"], 0)
+        self.assertIsNone(stats["cancel_rate"])
+        self.assertEqual(stats["unavoidable_count"], 1)
+
+    def test_直前でもやむを得ない事情なら直前キャンセルに数えない(self):
+        HelpRequest.objects.filter(pk=self.help_request.pk).update(
+            start_at=timezone.now() + timedelta(hours=2))
+        self._release({"unavoidable": "on"})
+        from .views import _student_stats
+        self.assertEqual(_student_stats(self.student)["last_minute_count"], 0)
+
+    def test_チェックしなければ今までどおり数える(self):
+        self._release()
+        from .views import _student_stats
+        stats = _student_stats(self.student)
+        self.assertEqual(stats["canceled_count"], 1)
+        self.assertEqual(stats["unavoidable_count"], 0)
+
+    def test_やむを得ない事情の回数は本人のマイページにだけ出る(self):
+        self._release({"unavoidable": "on"})
+        self.assertContains(self.client.get(reverse("student_mypage")), "やむを得ない事情")
+        self.client.force_login(self.senior)
+        self.assertNotContains(self.client.get(reverse("elderly_home")), "やむを得ない事情")
+
+    # ---- 高齢者側
+    def test_デモ用ボタンは通常は出ない(self):
+        self.client.force_login(self.senior)
+        HelpRequest.objects.filter(pk=self.help_request.pk).update(
+            status=HelpRequest.Status.OPEN, helper=None)
+        url = reverse("elderly_request_status", args=[self.help_request.pk])
+        response = self.client.get(url)
+        self.assertNotContains(response, "魔法のボタン")
+        self.assertNotContains(response, "demo-match-btn")
+
+    def test_デモモードのときだけデモ用ボタンが出る(self):
+        from django.test import override_settings
+        self.client.force_login(self.senior)
+        HelpRequest.objects.filter(pk=self.help_request.pk).update(
+            status=HelpRequest.Status.OPEN, helper=None)
+        url = reverse("elderly_request_status", args=[self.help_request.pk])
+        with override_settings(DEMO_MODE=True):
+            self.assertContains(self.client.get(url), "demo-match-btn")
+
+    def test_ホームでは手伝ってほしいが一番上のお願いより先に出る(self):
+        self.client.force_login(self.senior)
+        html = self.client.get(reverse("elderly_home")).content.decode()
+        self.assertIn("手伝ってほしい", html)
+        self.assertIn("いまのお願い", html)
+        self.assertLess(html.index("手伝ってほしい</h3>"), html.index("いまのお願い"))
+
+    def test_やさしい言葉に置きかえた(self):
+        self.client.force_login(self.senior)
+        response = self.client.get(reverse("elderly_request_status", args=[self.help_request.pk]))
+        self.assertContains(response, "学生さんが決まりました")
+        self.assertContains(response, "メッセージ")
+        self.assertNotContains(response, "マッチングしました")
+        self.assertNotContains(response, "（チャット）")
+
+    def test_確認画面に日時を選ぶ大きなボタンがある(self):
+        self.client.force_login(self.senior)
+        response = self.client.post(reverse("confirm_request"), {"text": "明日の午前中に電球を替えてほしい"})
+        for label in ("今日", "明日", "あさって", "午前", "午後", "夕方"):
+            self.assertContains(response, f">{label}</button>")
+        self.assertContains(response, 'data-days="1"')
+        self.assertContains(response, 'data-start="09:00" data-end="12:00"')
+
+    def test_確認画面の時間の欄は拡大しても折り返す(self):
+        self.client.force_login(self.senior)
+        response = self.client.post(reverse("confirm_request"), {"text": "明日の午前中に電球を替えてほしい"})
+        self.assertContains(response, "flex flex-wrap gap-4")
+
+    def test_引き受けた依頼の操作はボタンで次にやることが1つ目立つ(self):
+        self.client.force_login(self.student)
+        response = self.client.get(reverse("student_home"), {"tab": "accepted"})
+        html = response.content.decode()
+        self.assertEqual(html.count("card-btn-primary"), 1)
+        self.assertIn("▶ 活動を始める", html)
+        self.assertContains(response, 'class="card-btn card-btn-secondary"', count=2)
+
+    def test_活動中の画面に緊急連絡先がある(self):
+        self.client.force_login(self.student)
+        response = self.client.get(reverse("student_session_active", args=[self.help_request.pk]))
+        self.assertContains(response, "110番")
+        self.assertContains(response, "119番")
+        self.assertNotContains(response, "運営への連絡：")
+
+    def test_運営の連絡先を設定すると活動中の画面に出る(self):
+        from django.test import override_settings
+        self.client.force_login(self.student)
+        with override_settings(SUPPORT_CONTACT="電話 03-0000-0000"):
+            response = self.client.get(
+                reverse("student_session_active", args=[self.help_request.pk]))
+        self.assertContains(response, "運営への連絡：電話 03-0000-0000")
+
+    def test_学生の画面にオレンジと青が混ざらない(self):
+        import pathlib
+        template_dir = pathlib.Path(__file__).parent / "templates"
+        for name in ("student_gakuchika", "student_release", "student_request_detail",
+                     "student_review", "student_session_active", "student_thanks",
+                     "student_training", "chat"):
+            text = (template_dir / f"{name}.html").read_text(encoding="utf-8")
+            self.assertNotIn("blue-", text, name)
+
+    def test_薄い灰色の文字を使っていない(self):
+        import pathlib
+        css_dir = pathlib.Path(__file__).parent / "static" / "css"
+        for path in css_dir.glob("*.css"):
+            self.assertNotIn("#9ca3af", path.read_text(encoding="utf-8"), path.name)
 
 
 class PageAccessTests(TestCase):

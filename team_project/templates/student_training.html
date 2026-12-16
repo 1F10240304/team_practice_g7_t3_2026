@@ -11,10 +11,10 @@
     <link rel="stylesheet" href="{% static 'css/style.css' %}">
     <link rel="stylesheet" href="{% static 'css/safety.css' %}">
 </head>
-<body class="bg-blue-50 text-gray-800 font-sans antialiased min-h-screen flex flex-col">
+<body class="bg-orange-50 text-gray-800 font-sans antialiased min-h-screen flex flex-col">
 
-    <header class="bg-white shadow-sm py-4 px-6 text-center border-b border-blue-100">
-        <h1 class="text-xl font-bold text-blue-500 tracking-wider">ここにいるよ</h1>
+    <header class="bg-white shadow-sm py-4 px-6 text-center border-b border-orange-100">
+        <h1 class="text-xl font-bold text-orange-500 tracking-wider">ここにいるよ</h1>
     </header>
 
     <main class="flex-grow flex flex-col items-center p-6 w-full max-w-md mx-auto">
@@ -56,7 +56,7 @@
                 </p>
             {% endif %}
             {% for q in quiz %}
-                <fieldset class="quiz-question bg-white rounded-2xl p-5 shadow-sm border-2 border-blue-100 w-full mb-4{% if q.is_wrong %} is-wrong{% endif %}">
+                <fieldset class="quiz-question bg-white rounded-2xl p-5 shadow-sm border-2 border-orange-100 w-full mb-4{% if q.is_wrong %} is-wrong{% endif %}">
                     <legend class="sr-only">問題{{ forloop.counter }}</legend>
                     <p class="font-bold text-gray-800 mb-3">Q{{ forloop.counter }}. {{ q.question }}</p>
                     {% for value, label in q.choices %}
@@ -67,7 +67,7 @@
                     {% endfor %}
                 </fieldset>
             {% endfor %}
-            <button type="submit" class="w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-4 rounded-full text-lg shadow-lg mt-2">
+            <button type="submit" class="w-full bg-orange-500 hover:bg-orange-600 text-white font-bold py-4 rounded-full text-lg shadow-lg mt-2">
                 答えを送る
             </button>
         </form>
