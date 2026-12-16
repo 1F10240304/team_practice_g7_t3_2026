@@ -1,0 +1,66 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>学生証の確認 | ここにいるよ</title>
+  <link rel="stylesheet" href="{% static 'css/style.css' %}">
+  <link rel="stylesheet" href="{% static 'css/mypage.css' %}">
+  <link rel="stylesheet" href="{% static 'css/staff.css' %}">
+</head>
+<body>
+  <header class="header">
+    <h1 class="header-title">ここにいるよ（運営）</h1>
+  </header>
+
+  <main class="mypage-content">
+    <div class="mypage-top">
+      <h2 class="mypage-title">学生証の確認（{{ profiles|length }}件）</h2>
+      <nav class="mypage-nav">
+        <a href="{% url 'admin:index' %}" class="page-link">管理サイトへ</a>
+      </nav>
+    </div>
+
+    {% for message in messages %}
+      <p class="{% if message.tags == 'error' %}mypage-error{% else %}mypage-message{% endif %}">{{ message }}</p>
+    {% endfor %}
+
+    {% for profile in profiles %}
+      <section class="mypage-card">
+        <p class="profile-name">{{ profile.name }} さん</p>
+        <p class="profile-sub">{{ profile.university }}（ユーザー名: {{ profile.user.username }}）</p>
+
+        <a href="{% url 'student_id_card' profile.pk %}" target="_blank" class="id-card-link">
+          {% if profile.can_preview %}
+            <img src="{% url 'student_id_card' profile.pk %}" alt="{{ profile.name }} さんの学生証" class="id-card-image">
+            大きく表示する
+          {% else %}
+            📄 ファイルを開いて確認する
+          {% endif %}
+        </a>
+
+        <form method="post" action="{% url 'review_student_id' profile.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="card" value="{{ profile.student_id_card.name }}">
+          <button type="submit" name="action" value="approve" class="mypage-save">承認する</button>
+        </form>
+
+        <form method="post" action="{% url 'review_student_id' profile.pk %}" class="id-reject-form">
+          {% csrf_token %}
+          <input type="hidden" name="card" value="{{ profile.student_id_card.name }}">
+          <label>差し戻す理由（学生に表示されます）{{ reject_form.reason }}</label>
+          <button type="submit" name="action" value="reject" class="id-reject-button">差し戻す</button>
+        </form>
+      </section>
+    {% empty %}
+      <p class="mypage-card">確認待ちの学生証はありません。</p>
+    {% endfor %}
+
+    <form method="post" action="{% url 'logout' %}" class="mypage-logout-form">
+      {% csrf_token %}
+      <button type="submit" class="mypage-logout">ログアウト</button>
+    </form>
+  </main>
+</body>
+</html>

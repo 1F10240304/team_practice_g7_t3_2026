@@ -19,6 +19,7 @@
       <nav class="mypage-nav">
         <a href="{% url 'student_home' %}" class="page-link">ホームへ</a>
         <a href="{% url 'student_gakuchika' %}" class="page-link">活動証明書（ガクチカ）</a>
+        {% if request.user.is_staff %}<a href="{% url 'staff_student_ids' %}" class="page-link">学生証の確認（運営）</a>{% endif %}
       </nav>
     </div>
 
@@ -51,8 +52,11 @@
         <dd>{% if profile.training_completed_at %}✅ 合格（{{ profile.training_completed_at|date:"Y/n/j" }}）{% else %}未受講{% endif %}
           ・<a href="{% url 'student_training' %}">{% if profile.training_completed_at %}読み直す{% else %}受ける{% endif %}</a></dd>
         <dt>学生証</dt>
-        <dd>{% if profile.id_verified %}✅ 確認済み{% elif profile.student_id_card %}運営が確認中です{% else %}未登録{% endif %}</dd>
+        <dd>{% if profile.id_verified %}✅ 確認済み{% elif profile.id_reject_reason %}⚠️ もう一度送ってください{% elif profile.student_id_card %}運営が確認中です{% else %}未登録{% endif %}</dd>
       </dl>
+      {% if profile.id_reject_reason and not profile.id_verified %}
+        <p class="mypage-error">{{ profile.id_reject_reason }}お手数ですが、学生証をもう一度送ってください。</p>
+      {% endif %}
       <form method="post" enctype="multipart/form-data" class="mypage-form">
         {% csrf_token %}
         <p>

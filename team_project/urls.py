@@ -55,5 +55,7 @@ urlpatterns = [
     path("live/<str:kind>/", views.live_version, name="live_version"),
 
     # ===== 運営 =====
+    path("staff/student-ids/", views.staff_student_ids, name="staff_student_ids"),  # 学生証の確認
+    path("staff/student-ids/<int:pk>/review/", views.review_student_id, name="review_student_id"),
     path("staff/student-id/<int:pk>/", views.student_id_card, name="student_id_card"),  # 学生証の画像
 ]
