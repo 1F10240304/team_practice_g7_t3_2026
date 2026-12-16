@@ -9,6 +9,15 @@
     <!-- Tailwind CSS を読み込む -->
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="{% static 'css/style.css' %}">
+    <style>
+        /* 入力欄を枠いっぱいに広げる（広げないと、長い文が途中で切れて見える） */
+        form .rounded-xl > input:not([type="radio"]) {
+            width: 100%;
+            min-width: 0;
+            background: transparent;
+            outline: none;
+        }
+    </style>
 </head>
 <body class="bg-orange-50 text-gray-800 font-sans antialiased min-h-screen flex flex-col">
 
@@ -152,6 +161,10 @@
                             {{ form.address }}
                         </div>
                         <div class="text-red-500 text-xs mt-1">{{ form.address.errors }}</div>
+                        <!-- 住所検索に送るのは町名までであることを説明する -->
+                        <p class="text-xs text-gray-500 mt-2" id="address-geo-note">
+                            📍 学生さんが近くのお願いを探せるように、<b>町名まで</b>（例：○○町一丁目）を使っておおよその位置を調べます。番地や建物名は送りません。
+                        </p>
                     </div>
 
                 </div>

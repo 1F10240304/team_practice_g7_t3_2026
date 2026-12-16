@@ -10,6 +10,11 @@ AI-MOP（OpenAI互換のChat Completions API）が設定されていればAIで�
 
 戻り値の形は常に次のとおりです。
     {'title': str, 'location': str, 'desired_time': str, 'missing': [str, ...]}
+
+もう一つの公開関数 generate_talk_theme(title) は、依頼の内容から
+「学生が高齢者に教わる」トークテーマを1つ作ります（使えないときは空文字）。
+
+テスト実行中（settings.TESTING）は、AIに通信しません。
 """
 import json
 import os
@@ -18,6 +23,8 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 from zoneinfo import ZoneInfo
+
+from django.conf import settings
 
 FIELDS = ('title', 'location', 'desired_time')
 WEEKDAYS = '月火水木金土日'
@@ -46,8 +53,10 @@ def _clean(value) -> str:
     return value.strip()[:100] if isinstance(value, str) else ''
 
 
-def _call_ai_mop(text: str):
-    """AI-MOPで構造化する。使えない場合は None を返す。"""
+def _chat_json(system_prompt: str, user_text: str, timeout: int = 15):
+    """AI-MOPに質問して、返ってきたJSONを dict で返す。使えない・失敗したときは None。"""
+    if getattr(settings, 'TESTING', False):
+        return None  # テストでは本物のAIに通信しない（必要なテストはこの関数を差しかえる）
     base_url = os.environ.get('AI_MOP_BASE_URL', '').strip()
     api_key = os.environ.get('AI_MOP_API_KEY', '').strip()
     if not base_url or not api_key:
@@ -56,8 +65,8 @@ def _call_ai_mop(text: str):
     payload = {
         'model': os.environ.get('AI_MOP_MODEL', 'gpt-5.4-nano'),
         'messages': [
-            {'role': 'system', 'content': SYSTEM_PROMPT.format(today=_today_text())},
-            {'role': 'user', 'content': text},
+            {'role': 'system', 'content': system_prompt},
+            {'role': 'user', 'content': user_text},
         ],
         'response_format': {'type': 'json_object'},
     }
@@ -71,16 +80,48 @@ def _call_ai_mop(text: str):
         method='POST',
     )
     try:
-        with urllib.request.urlopen(req, timeout=15) as res:
+        with urllib.request.urlopen(req, timeout=timeout) as res:
             body = json.load(res)
         parsed = json.loads(body['choices'][0]['message']['content'])
     except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError, IndexError, TypeError):
         return None
-    if not isinstance(parsed, dict):
-        return None
+    return parsed if isinstance(parsed, dict) else None
 
+
+def _call_ai_mop(text: str):
+    """AI-MOPで構造化する。使えない場合は None を返す。"""
+    parsed = _chat_json(SYSTEM_PROMPT.format(today=_today_text()), text)
+    if parsed is None:
+        return None
     result = {key: _clean(parsed.get(key)) for key in FIELDS}
     return result if result['title'] else None
+
+
+# ------------------------------------------------------------ トークテーマ
+TALK_THEME_PROMPT = """\
+あなたは、大学生と高齢者の交流を手伝うアシスタントです。
+大学生が高齢者の家でお手伝いをしたあと、お茶を飲みながら話すための「トークテーマ」を1つ考えてください。
+次のJSONだけを返してください。説明文は不要です。
+{"theme": "..."}
+
+ルール:
+- 学生が高齢者から、人生の知恵・暮らしの工夫・昔の思い出を「教わる」問いかけにする。
+- お手伝いの内容に関係のある話題にする（例: 電球の交換 → 昔の家の明かりや停電の思い出）。
+- 「〜を教えてください」「〜を聞かせてください」で終わる、やさしい一文（60文字以内）にする。
+- 病気・お金・家族の不幸など、答えにくい話題は避ける。
+"""
+
+_THEME_MAX = 80
+
+
+def generate_talk_theme(title: str) -> str:
+    """依頼の内容から、学生が高齢者に教わるトークテーマを1つ作る（使えないときは空文字）"""
+    title = (title or '').strip()
+    if not title:
+        return ''
+    parsed = _chat_json(TALK_THEME_PROMPT, f'お手伝いの内容: {title}', timeout=10)
+    theme = parsed.get('theme') if parsed else None
+    return theme.strip()[:_THEME_MAX] if isinstance(theme, str) else ''
 
 
 # ---------------------------------------------------------- ルール方式（予備）
@@ -110,7 +151,7 @@ def _rule_based(text: str) -> dict:
             title = label
             break
     if not title and text:
-        title = text[:40]
+        title = text[:100]  # 依頼内容の欄に入る長さ（100文字）まで
 
     m = _LOCATION_RE.search(text)
     location = m.group(0) if m else ''

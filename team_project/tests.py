@@ -667,11 +667,12 @@ class StudentRequestDetailTests(TestCase):
         response = self.client.get(reverse("student_request_detail", args=[self.second.pk]))
         self.assertContains(response, f'action="{reverse("accept_request", args=[self.second.pk])}"')
 
-    def test_引き受け済みの依頼には引き受けボタンが出ない(self):
+    def test_引き受け済みの依頼は詳細を開けず一覧に戻る(self):
         HelpRequest.objects.filter(pk=self.second.pk).update(status=HelpRequest.Status.ACCEPTED)
-        response = self.client.get(reverse("student_request_detail", args=[self.second.pk]))
-        self.assertContains(response, "すでに引き受けられています")
-        self.assertNotContains(response, "この依頼を引き受ける")
+        response = self.client.get(reverse("student_request_detail", args=[self.second.pk]), follow=True)
+        self.assertRedirects(response, reverse("student_home"))
+        self.assertContains(response, "すでに引き受けられているか、募集が終わっています")
+        self.assertNotContains(response, "佐藤花子")   # 依頼した方の名前は見せない
 
     def test_ない依頼は404(self):
         self.assertEqual(self.client.get(reverse("student_request_detail", args=[9999])).status_code, 404)
@@ -1453,7 +1454,7 @@ class StudentReliabilityTests(TestCase):
 
 
 class PageAccessTests(TestCase):
-    """仮の画面も、ログインしていて役割が合う人だけが開ける"""
+    """どの画面も、ログインしていて役割が合う人だけが開ける"""
 
     SENIOR_PAGES = ["elderly_home", "elderly_history"]
     STUDENT_PAGES = ["student_gakuchika"]
@@ -1521,7 +1522,8 @@ class ElderlyReviewTests(TestCase):
         SeniorProfile.objects.create(user=self.senior, name="佐藤一郎", area="東京都北区")
         self.student = User.objects.create_user(username="student", password="pass")
         make_student(user=self.student, name="山田太郎", university="東洋大学")
-        start = timezone.now() + timedelta(days=1)
+        # 学生が来る時間になった依頼（来る前は「ありがとう」を送れない）
+        start = timezone.now() - timedelta(hours=1)
         self.help_request = HelpRequest.objects.create(
             title="電球の交換をお願いしたいです", area="東京都北区",
             start_at=start, end_at=start + timedelta(hours=2),

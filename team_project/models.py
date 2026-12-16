@@ -70,6 +70,20 @@ class HelpRequest(models.Model):
                 and self.end_at <= timezone.now())
 
     @property
+    def can_thank(self):
+        """高齢者が「ありがとう」（評価）を送れるか。
+
+        学生が来る前に押して依頼が終わってしまわないように、
+        学生が「着きました」を押したあと、または開始の時間を過ぎてから送れる。
+        """
+        if self.helper_id is None:
+            return False
+        if self.status == self.Status.DONE:
+            return True
+        return (self.status == self.Status.ACCEPTED
+                and (self.checked_in_at is not None or self.start_at <= timezone.now()))
+
+    @property
     def is_expired(self):
         """募集中のまま、希望の終わりの時間が過ぎた（来られる学生が見つからなかった）"""
         return self.status == self.Status.OPEN and self.end_at <= timezone.now()

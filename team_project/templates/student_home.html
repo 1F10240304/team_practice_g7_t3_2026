@@ -100,15 +100,56 @@
 
       <h2 class="home-title">近くの依頼</h2>
 
-      <form method="get" class="search-form">
-        <input type="text" name="area" value="{{ area }}" placeholder="地域で絞り込み（例: 世田谷区）">
-        <button type="submit">絞り込む</button>
+      {# 探す条件: 基準の場所からの距離・空き時間・地域（どれも空なら全部出す） #}
+      <form method="get" class="search-panel" id="search-form">
+        <fieldset class="search-group">
+          <legend>📍 どこから探す？</legend>
+          <div class="search-row">
+            <button type="button" id="use-location" class="search-sub-btn">現在地を使う</button>
+            <input type="text" name="near" value="{{ search.near }}"
+                   placeholder="大学・駅・住所（例: 東京都北区赤羽台1-7-11）">
+          </div>
+          <input type="hidden" name="lat" id="search-lat" value="{% if search.lat is not None %}{{ search.lat|stringformat:'.6f' }}{% endif %}">
+          <input type="hidden" name="lng" id="search-lng" value="{% if search.lng is not None %}{{ search.lng|stringformat:'.6f' }}{% endif %}">
+          <p class="search-note" id="location-status">
+            {% if search.near_error %}「{{ search.near }}」の場所が見つかりませんでした。住所で入れてみてください。
+            {% elif search.lat is not None and not search.near %}現在地から探しています。
+            {% endif %}
+          </p>
+          <p class="search-attribution">
+            距離は町名から計算した目安です。位置の計算に国土地理院の住所検索を利用しています（{{ geo_attribution }}）。
+          </p>
+          <div class="search-chips" role="radiogroup" aria-label="距離">
+            <label class="search-chip"><input type="radio" name="km" value="" {% if not search.km %}checked{% endif %}>指定なし</label>
+            {% for km in distance_choices %}
+              <label class="search-chip"><input type="radio" name="km" value="{{ km }}" {% if search.km == km %}checked{% endif %}>{{ km }}km以内</label>
+            {% endfor %}
+          </div>
+        </fieldset>
+
+        <fieldset class="search-group">
+          <legend>🕒 空いている時間</legend>
+          <div class="search-row">
+            <input type="date" name="date" value="{{ search.date|date:'Y-m-d' }}" aria-label="日にち">
+            <input type="time" name="free_from" value="{{ search.free_from|time:'H:i' }}" aria-label="何時から">
+            <span>〜</span>
+            <input type="time" name="free_to" value="{{ search.free_to|time:'H:i' }}" aria-label="何時まで">
+          </div>
+        </fieldset>
+
+        <div class="search-row">
+          <input type="text" name="area" value="{{ area }}" placeholder="地域で絞り込み（例: 世田谷区）">
+          <button type="submit">探す</button>
+          <a href="{% url 'student_home' %}" class="search-clear">条件をクリア</a>
+        </div>
       </form>
 
       {% for r in help_requests %}
         <div class="request-card">
           <h3>{{ r.title }}</h3>
-          <p class="request-meta">{{ r.area }}（{{ r.get_location_type_display }}）</p>
+          <p class="request-meta">{{ r.area }}（{{ r.get_location_type_display }}）
+            {% if r.distance_km is not None %}<span class="request-distance">約{{ r.distance_km }}km</span>
+            {% elif search.lat is not None %}<span class="request-distance is-unknown">距離不明</span>{% endif %}</p>
           <p class="request-meta">{{ r.start_at|date:"n/j（D） H:i" }} 〜 {{ r.end_at|date:"H:i" }}</p>
           <a href="{% url 'student_request_detail' r.pk %}">詳しく見る</a>
           {% if r.block %}
@@ -121,10 +162,11 @@
           {% endif %}
         </div>
       {% empty %}
-        <p class="empty-text">現在、募集中の依頼はありません。</p>
+        <p class="empty-text">条件に合う募集中の依頼はありません。</p>
       {% endfor %}
     {% endif %}
   </main>
     {% include "_live_update.html" %}
+    {% if tab != "accepted" %}<script src="{% static 'js/student_search.js' %}"></script>{% endif %}
 </body>
 </html>

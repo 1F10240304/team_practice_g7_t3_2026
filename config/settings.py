@@ -11,7 +11,10 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
 import os
+import sys
 from pathlib import Path
+
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -26,23 +29,54 @@ if _env_file.exists():
             os.environ.setdefault(_key.strip(), _value.strip().strip('"\''))
 
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
+def _env_bool(name, default):
+    return os.environ.get(name, default).strip().lower() in ('1', 'true', 'yes', 'on')
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-l-etxw8_m*ngtx5vu411o0hliwwj4xv#t8ptii56c+tan(m2b7'
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+def _env_list(name):
+    return [v.strip() for v in os.environ.get(name, '').split(',') if v.strip()]
 
-# 開発中は、同じネットワークの他のPCから IPアドレスでアクセスできるようにする
-# （サーバー役のPCで python manage.py runserver 0.0.0.0:8000 を実行する）
-ALLOWED_HOSTS = ["*"] if DEBUG else []
+
+# テスト実行中（python manage.py test）か。AIや住所検索など、外部への通信を止めるのに使う
+TESTING = len(sys.argv) > 1 and sys.argv[1] == 'test'
+if TESTING:
+    # テストではユーザーを何百人も作るので、パスワードの暗号化を軽いものにして速くする（本番は変わらない）
+    PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']
+
+
+# ===== 開発 / 本番の切りかえ =====
+# 開発（自分のPC）では何も設定しなくてよい。本番（VPS）では .env に
+#   DJANGO_DEBUG=0 / DJANGO_SECRET_KEY / DJANGO_ALLOWED_HOSTS / DJANGO_CSRF_TRUSTED_ORIGINS
+# を書く（docs/deploy.md を参照）。
+DEBUG = _env_bool('DJANGO_DEBUG', '1')
+
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', '')
+if not SECRET_KEY:
+    if not DEBUG:
+        raise ImproperlyConfigured('本番（DJANGO_DEBUG=0）では DJANGO_SECRET_KEY を .env に設定してください。')
+    # 開発用のキー（本番では使わない）
+    SECRET_KEY = 'django-insecure-l-etxw8_m*ngtx5vu411o0hliwwj4xv#t8ptii56c+tan(m2b7'
 
 if DEBUG:
-    # Cloudflare Quick Tunnel でメンバーと共有するため（開発時のみ）
-    ALLOWED_HOSTS += ["localhost", "127.0.0.1", ".trycloudflare.com"]
+    # 開発中は、同じネットワークの他のPCから IPアドレスでアクセスできるようにする
+    # （サーバー役のPCで python manage.py runserver 0.0.0.0:8000 を実行する）
+    # Cloudflare Quick Tunnel でメンバーと共有するときも、そのまま使える
+    ALLOWED_HOSTS = ["*"]
     CSRF_TRUSTED_ORIGINS = ["https://*.trycloudflare.com"]
+else:
+    # 本番: 公開するドメインだけを許可する（例: kokoniiruyo.example.com）
+    ALLOWED_HOSTS = _env_list('DJANGO_ALLOWED_HOSTS')
+    # 例: https://kokoniiruyo.example.com
+    CSRF_TRUSTED_ORIGINS = _env_list('DJANGO_CSRF_TRUSTED_ORIGINS')
+    # Cloudflare Tunnel の先で動かすので、HTTPS かどうかは転送元のヘッダーで判断する
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    # http で来たら https に移す（Cloudflare Tunnel は X-Forwarded-Proto を付けるので無限ループしない）
+    SECURE_SSL_REDIRECT = _env_bool('DJANGO_SSL_REDIRECT', '1')
+    # HSTS は一度出すと取り消しにくいので、ここでは出さない（必要なら Cloudflare の設定で有効にする）
+    SILENCED_SYSTEM_CHECKS = ['security.W004']
 
 
 # Application definition
@@ -60,6 +94,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    # 本番では Gunicorn だけで CSS・JS を配る（WhiteNoise）。開発中は runserver が配る
+    *([] if DEBUG else ['whitenoise.middleware.WhiteNoiseMiddleware']),
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -91,12 +127,26 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+# POSTGRES_DB が設定されていれば PostgreSQL（本番）、なければ SQLite（開発）を使う
+if os.environ.get('POSTGRES_DB'):
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': os.environ['POSTGRES_DB'],
+            'USER': os.environ.get('POSTGRES_USER', ''),
+            'PASSWORD': os.environ.get('POSTGRES_PASSWORD', ''),
+            'HOST': os.environ.get('POSTGRES_HOST', 'localhost'),
+            'PORT': os.environ.get('POSTGRES_PORT', '5432'),
+            'CONN_MAX_AGE': 60,
+        }
     }
-}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        }
+    }
 
 
 # Password validation
@@ -134,6 +184,8 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = 'static/'
+# 本番で python manage.py collectstatic を実行すると、ここに CSS・JS が集まる
+STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 # アップロードされたファイル（学生証など）の保存先。
 # 個人情報なので MEDIA_URL での公開はせず、運営だけが見られる画面から返す
@@ -143,14 +195,42 @@ MEDIA_ROOT = BASE_DIR / 'media'
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 
-MAILERS = {
-    'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
-    },
-}
+# EMAIL_HOST が設定されていれば実際にメールを送る（ご家族への活動報告など）。
+# なければ、送る内容を runserver の画面（コンソール）に表示するだけ。
+if os.environ.get('EMAIL_HOST'):
+    MAILERS = {
+        'default': {
+            'BACKEND': 'django.core.mail.backends.smtp.EmailBackend',
+            'OPTIONS': {
+                'host': os.environ['EMAIL_HOST'],
+                'port': int(os.environ.get('EMAIL_PORT', '587')),
+                'username': os.environ.get('EMAIL_HOST_USER', ''),
+                'password': os.environ.get('EMAIL_HOST_PASSWORD', ''),
+                'use_tls': _env_bool('EMAIL_USE_TLS', '1'),
+                'timeout': 10,
+            },
+        },
+    }
+elif DEBUG:
+    MAILERS = {
+        'default': {
+            'BACKEND': 'django.core.mail.backends.console.EmailBackend',
+        },
+    }
+else:
+    # 本番でメールサーバーを設定していないときは、メールを送らない（ご家族への報告も止まる）
+    MAILERS = {
+        'default': {
+            'BACKEND': 'django.core.mail.backends.dummy.EmailBackend',
+        },
+    }
+    SILENCED_SYSTEM_CHECKS = [*SILENCED_SYSTEM_CHECKS, 'mail.E001']
+
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'ここにいるよ <noreply@kokoniiruyo.example>')
 
 
-DEFAULT_FROM_EMAIL = 'ここにいるよ <noreply@kokoniiruyo.example>'
+# 依頼の住所から緯度・経度を求める（国土地理院の住所検索API）。0 にすると通信しない
+GEOCODING_ENABLED = _env_bool('GEOCODING_ENABLED', '1')
 
 
 # 安心・安全のしくみ（team_project/safety.py）
