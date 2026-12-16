@@ -635,7 +635,7 @@ class CompleteRequestTests(TestCase):
     def test_完了した依頼をもう一度完了にしてもトークテーマは1つだけ(self):
         self.client.force_login(self.student)
         self.client.post(self.url)
-        self.assertEqual(self.client.post(self.url).status_code, 404)
+        self.assertRedirects(self.client.post(self.url), reverse("student_home") + "?tab=accepted")
         self.assertEqual(TalkTheme.objects.filter(help_request=self.help_request).count(), 1)
 
     def test_ログインしていないと完了にできない(self):
@@ -870,11 +870,19 @@ class ScheduleFromTextTests(TestCase):
         self.assertEqual(_schedule_from_text("1月5日 午後", self.today),
                          (date(2027, 1, 5), time(13), time(17)))
 
+    def test_午後や分のついた時刻を読み取る(self):
+        for text, start, end in [
+            ("明日 午後3時", time(15), time(17)), ("明日 夜7時", time(19), time(21)),
+            ("明日 午前3時", time(3), time(5)), ("明日 3時", time(15), time(17)),
+            ("明日 14:30", time(14, 30), time(16, 30)), ("明日 午後3時半", time(15, 30), time(17, 30)),
+            ("明日 午後12時", time(12), time(14)), ("明日 2時間くらい", time(10), time(12)),
+        ]:
+            with self.subTest(text=text):
+                self.assertEqual(_schedule_from_text(text, self.today)[1:], (start, end))
+
     def test_読み取れないときは明日の10時から12時(self):
         self.assertEqual(_schedule_from_text("", self.today),
                          (date(2026, 10, 22), time(10), time(12)))
-
-
 
 
 class StudentReportTests(TestCase):
@@ -1154,7 +1162,7 @@ class StudentReleaseRequestTests(TestCase):
         self.assertNotContains(self.client.get(reverse("elderly_home")), "キャンセルしました")
 
     def test_ほかの学生が引き受けると知らせは消える(self):
-        self.client.post(self.url)
+        self.client.post(self.url, follow=True)  # 学生が自分のホームでお知らせを見る
         self.client.force_login(self.other)
         self.client.post(reverse("accept_request", args=[self.help_request.pk]))
         self.help_request.refresh_from_db()
@@ -1230,8 +1238,8 @@ class StudentThanksTests(TestCase):
 
     def test_完了していない依頼は評価できない(self):
         url = reverse("student_thanks", args=[self.active.pk])
-        self.assertEqual(self.client.get(url).status_code, 404)
-        self.assertEqual(self.client.post(url, {"rating": "5"}).status_code, 404)
+        self.assertRedirects(self.client.get(url), reverse("student_home") + "?tab=accepted")
+        self.assertEqual(self.client.post(url, {"rating": "5"}).status_code, 302)
         self.assertFalse(Review.objects.exists())
 
     def test_他の学生の依頼は評価できない(self):
@@ -1768,7 +1776,7 @@ class ElderlyReviewTests(TestCase):
     def test_まだ誰も引き受けていない依頼は評価できない(self):
         HelpRequest.objects.filter(pk=self.help_request.pk).update(
             helper=None, status=HelpRequest.Status.OPEN)
-        self.assertEqual(self.client.get(self.url).status_code, 404)
+        self.assertRedirects(self.client.get(self.url), reverse("my_requests"))
 
     def test_学生は高齢者の評価画面を開けない(self):
         self.client.force_login(self.student)
@@ -1852,10 +1860,12 @@ class ElderlyRequestManageTests(TestCase):
         response = self.client.get(reverse("elderly_request_status", args=[r.pk]))
         self.assertContains(response, f'action="{reverse("cancel_request", args=[r.pk])}"')
 
-    def test_学生が引き受けたあとは取り消しボタンが出ない(self):
+    def test_学生が到着するまでは取り消しへ進める(self):
         r = self._create(status=HelpRequest.Status.ACCEPTED, helper=self.student)
-        response = self.client.get(reverse("elderly_request_status", args=[r.pk]))
-        self.assertNotContains(response, reverse("cancel_request", args=[r.pk]))
+        url = reverse("elderly_request_status", args=[r.pk])
+        self.assertContains(self.client.get(url), reverse("cancel_request", args=[r.pk]))
+        HelpRequest.objects.filter(pk=r.pk).update(checked_in_at=timezone.now())
+        self.assertNotContains(self.client.get(url), reverse("cancel_request", args=[r.pk]))
 
     def test_募集中なら取り消せて学生の一覧から消える(self):
         r = self._create()
@@ -1876,12 +1886,52 @@ class ElderlyRequestManageTests(TestCase):
         r.refresh_from_db()
         self.assertEqual((r.status, r.helper), (HelpRequest.Status.CANCELED, None))
 
-    def test_学生が引き受けたあとは取り消せない(self):
+    def test_学生が決まったあとも確認してから取り消せる(self):
         r = self._create(status=HelpRequest.Status.ACCEPTED, helper=self.student)
-        response = self.client.post(reverse("cancel_request", args=[r.pk]), follow=True)
+        url = reverse("cancel_request", args=[r.pk])
+        # 待機画面のボタン（学生が決まったことを知らない）からは、確認画面が出るだけ
+        self.assertContains(self.client.post(url), "来てくれる予定です")
+        r.refresh_from_db()
+        self.assertEqual(r.status, HelpRequest.Status.ACCEPTED)
+        # 確認画面で取り消す
+        self.assertContains(self.client.post(url, {"helper": self.student.pk}, follow=True),
+                            "お願いを取り消しました。")
+        r.refresh_from_db()
+        self.assertEqual(r.status, HelpRequest.Status.CANCELED)
+        self.assertFalse(Cancellation.objects.exists())  # 学生のキャンセルには数えない
+        # 学生には、どちらのタブでもお知らせが出る
+        self.client.force_login(self.student)
+        for tab in ["", "?tab=accepted"]:
+            self.assertContains(self.client.get(reverse("student_home") + tab), "依頼した方の都合で取り消されました")
+
+    def test_学生が到着したあとは取り消せない(self):
+        r = self._create(status=HelpRequest.Status.ACCEPTED, helper=self.student,
+                         checked_in_at=timezone.now())
+        response = self.client.post(
+            reverse("cancel_request", args=[r.pk]), {"helper": self.student.pk}, follow=True)
         self.assertContains(response, "取り消せませんでした")
         r.refresh_from_db()
         self.assertEqual(r.status, HelpRequest.Status.ACCEPTED)
+
+    def test_取り消された依頼の画面を学生が開いても404にならない(self):
+        r = self._create(status=HelpRequest.Status.CANCELED, helper=self.student)
+        self.client.force_login(self.student)
+        for name in ["student_session_active", "student_review", "chat"]:
+            with self.subTest(name=name):
+                response = self.client.get(reverse(name, args=[r.pk]), follow=True)
+                self.assertContains(response, "依頼した方の都合で取り消されました")
+        self.assertEqual(self.client.post(reverse("check_in", args=[r.pk])).status_code, 302)
+        r.refresh_from_db()
+        self.assertIsNone(r.checked_in_at)
+
+    def test_学生のアカウントが消えたら募集中に戻る(self):
+        r = self._create(status=HelpRequest.Status.ACCEPTED, helper=self.student)
+        done = self._create(status=HelpRequest.Status.DONE, helper=self.student)
+        self.student.delete()
+        r.refresh_from_db()
+        done.refresh_from_db()
+        self.assertEqual((r.status, r.helper), (HelpRequest.Status.OPEN, None))
+        self.assertEqual(done.status, HelpRequest.Status.DONE)
 
     def test_ほかの人の依頼は取り消せない(self):
         r = self._create(requester=self.other)
@@ -1889,9 +1939,11 @@ class ElderlyRequestManageTests(TestCase):
         r.refresh_from_db()
         self.assertEqual(r.status, HelpRequest.Status.OPEN)
 
-    def test_取り消しはPOSTだけ(self):
+    def test_画面を開いただけでは取り消されない(self):
         r = self._create()
-        self.assertEqual(self.client.get(reverse("cancel_request", args=[r.pk])).status_code, 405)
+        self.assertContains(self.client.get(reverse("cancel_request", args=[r.pk])), "取り消しますか")
+        r.refresh_from_db()
+        self.assertEqual(r.status, HelpRequest.Status.OPEN)
 
     def test_学生は取り消せない(self):
         r = self._create()
@@ -2243,7 +2295,7 @@ class ChatTests(TestCase):
 
     def test_引き受ける前は開けない(self):
         self.client.force_login(self.senior)
-        self.assertEqual(self.client.get(self.url).status_code, 404)
+        self.assertRedirects(self.client.get(self.url), reverse("my_requests"))
         self.assertEqual(self.client.get(self.messages_url).status_code, 404)
 
     def test_ほかの学生は開けない(self):

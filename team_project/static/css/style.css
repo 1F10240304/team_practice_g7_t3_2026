@@ -504,6 +504,10 @@ a.btn-submit {
     border-radius: 30px;
     cursor: pointer;
 }
+a.cancel-btn {
+    display: inline-block;
+    text-decoration: none;
+}
 
 /* 受付完了画面（くるくる回る待機の代わりに、受け付けたことを伝える） */
 .received-icon {

@@ -9,7 +9,7 @@ class HelpRequest(models.Model):
         OPEN = "open", "募集中"
         ACCEPTED = "accepted", "引き受け済み"
         DONE = "done", "完了"
-        CANCELED = "canceled", "取り消し"  # 高齢者が募集中に取り消した
+        CANCELED = "canceled", "取り消し"  # 高齢者が取り消した（学生が決まっていたら helper は残す）
 
     title = models.CharField("依頼内容", max_length=100)   # 例: 電球の交換をお願いしたいです
     area = models.CharField("地域", max_length=50)          # 例: 東京都世田谷区
@@ -68,6 +68,13 @@ class HelpRequest(models.Model):
         """到着したのに、終わりの時間を過ぎても「無事に終わりました」が押されていない"""
         return (self.checked_in_at is not None and self.checked_out_at is None
                 and self.end_at <= timezone.now())
+
+    @property
+    def can_cancel(self):
+        """高齢者が取り消せるか（募集中か、引き受けた学生がまだ到着していないとき）"""
+        if self.status == self.Status.OPEN:
+            return not self.is_expired
+        return self.status == self.Status.ACCEPTED and self.checked_in_at is None
 
     @property
     def can_thank(self):

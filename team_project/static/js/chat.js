@@ -41,6 +41,11 @@
                 headers: { Accept: 'application/json' },
                 cache: 'no-store',
             });
+            // 依頼が取り消されたときは、開き直して知らせる
+            if (res.status === 404) {
+                location.reload();
+                return;
+            }
             // ログインが切れたときなどはJSONが返らないので、何もせず次を待つ
             if (res.ok && (res.headers.get('Content-Type') || '').includes('application/json')) {
                 const data = await res.json();

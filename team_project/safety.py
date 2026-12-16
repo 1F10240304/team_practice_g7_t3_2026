@@ -66,7 +66,8 @@ def indoor_unlocked(user):
 def accept_block_reason(profile, help_request, indoor_ok=None):
     """学生がこの依頼を引き受けられない理由（引き受けられるなら None）
 
-    返す値: "training"（講習がまだ）/ "id"（学生証の確認がまだ）/ "restricted"（利用制限中）
+    返す値: "training"（講習がまだ）/ "id"（学生証をまだ送っていない・差し戻された）
+            / "id_waiting"（学生証を運営が確認中）/ "restricted"（利用制限中）
             / "indoor"（家の中の依頼はまだ解禁されていない）
     一覧でたくさんの依頼を調べるときは、indoor_ok を先に計算して渡すと速い。
     """
@@ -75,7 +76,8 @@ def accept_block_reason(profile, help_request, indoor_ok=None):
     if profile.training_completed_at is None:
         return "training"
     if not profile.id_verified:
-        return "id"
+        waiting = profile.student_id_card and not profile.id_reject_reason
+        return "id_waiting" if waiting else "id"
     if indoor_ok is None:
         indoor_ok = indoor_unlocked(profile.user)
     if help_request.is_indoor and not indoor_ok:
@@ -88,6 +90,7 @@ def block_message(reason):
     return {
         "training": "依頼を引き受ける前に、安心講習（5分）を受けてください。",
         "id": "学生証の確認が終わると、依頼を引き受けられます。マイページから学生証を登録してください。",
+        "id_waiting": "学生証を運営が確認しています。確認が終わると、依頼を引き受けられます。",
         "restricted": "現在、運営の確認中のため依頼を引き受けられません。",
         "indoor": f"家の中での依頼は、玄関先・外での活動を{indoor_unlock_count()}件終えると引き受けられます。",
     }.get(reason, "")

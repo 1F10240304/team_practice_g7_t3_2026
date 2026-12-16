@@ -447,3 +447,18 @@ class StudentIdCardTests(SafetyTestBase):
         self.assertContains(self._review(action="approve", card=old_card), "差し替えられたか")
         self.profile.refresh_from_db()
         self.assertFalse(self.profile.id_verified)
+
+    def test_確認中の学生には登録ではなく確認待ちと伝える(self):
+        self._upload()
+        self.profile.refresh_from_db()
+        self.profile.training_completed_at = timezone.now()
+        self.profile.save()
+        self.assertEqual(safety.accept_block_reason(self.profile, self.entrance), "id_waiting")
+        self.profile.id_reject_reason = "読めませんでした。"
+        self.assertEqual(safety.accept_block_reason(self.profile, self.entrance), "id")
+
+    def test_学生証のファイルがなくてもエラーにならない(self):
+        StudentProfile.objects.filter(pk=self.profile.pk).update(student_id_card="student_ids/none.jpg")
+        self._login_staff()
+        url = reverse("student_id_card", args=[self.profile.pk])
+        self.assertEqual(self.client.get(url).status_code, 404)

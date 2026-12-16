@@ -1,3 +1,4 @@
+import functools
 import hashlib
 import re
 from datetime import date, time, timedelta
@@ -55,8 +56,11 @@ def _live_version(user, kind, area=""):
                  .values_list("help_request_id", flat=True)),
         ]
     elif kind == "open":
-        # 学生のホーム・近くの依頼: 募集中の依頼が増えた・減った
-        data = list(_open_requests(area).order_by("pk").values_list("pk", flat=True))
+        # 学生のホーム: 募集中の依頼が増えた・減った、引き受けた依頼が取り消された
+        data = [
+            list(_open_requests(area).order_by("pk").values_list("pk", flat=True)),
+            list(HelpRequest.objects.filter(helper=user).order_by("pk").values_list("pk", "status")),
+        ]
     elif kind == "student":
         # 学生の引き受けた依頼: 状態が変わった（高齢者の評価で完了になった など）
         data = list(HelpRequest.objects.filter(helper=user).order_by("pk")
@@ -81,6 +85,44 @@ def live_version(request, kind):
     if version is None:
         raise Http404
     return JsonResponse({"version": version})
+
+
+# ===== 開いたままの画面から操作されたとき =====
+
+def _stale_response(request, pk):
+    """自分が関わっていた依頼なら、理由を伝えて一覧へ戻す（関係のない依頼なら None）"""
+    help_request = HelpRequest.objects.filter(pk=pk).first()
+    if help_request is None:
+        return None
+    if help_request.requester_id == request.user.pk:
+        messages.info(request, "お願いの状態が変わったため、この画面は開けません。")
+        return redirect("my_requests")
+    if help_request.helper_id == request.user.pk:
+        if help_request.status == HelpRequest.Status.CANCELED:
+            messages.info(request, "この依頼は、依頼した方の都合で取り消されました。")
+        else:
+            messages.info(request, "依頼の状態が変わったため、この画面は開けません。")
+        return redirect(_student_accepted_url())
+    if Cancellation.objects.filter(student=request.user, help_request=help_request).exists():
+        messages.info(request, "この依頼の引き受けは、すでにキャンセルしています。")
+        return redirect("student_home")
+    return None
+
+
+def _handle_stale(view):
+    """取り消し・完了などで開けなくなった画面を、404 ではなくお知らせつきで一覧へ戻す
+
+    関係のない人には、これまでどおり 404 を返す。
+    """
+    @functools.wraps(view)
+    def wrapper(request, pk):
+        try:
+            return view(request, pk)
+        except Http404:
+            if response := _stale_response(request, pk):
+                return response
+            raise
+    return wrapper
 
 
 @login_required
@@ -170,22 +212,27 @@ def _saved_talk_theme(help_request):
 
 @require_POST
 @login_required
+@_handle_stale
 def complete_request(request, pk):
     """引き受けた依頼を完了にして、トークテーマを作る（POSTのみ・引き受けた学生本人だけ）"""
     # 自分が引き受けていて、引き受け済みの依頼だけを完了にできる
     help_request = get_object_or_404(
         HelpRequest, pk=pk, helper=request.user, status=HelpRequest.Status.ACCEPTED
     )
+    _saved_talk_theme(help_request)
     _finish_request(help_request)
     return redirect(_student_accepted_url())
 
 
 def _finish_request(help_request):
-    """依頼を完了にして、トークテーマを作る（学生の完了・高齢者の評価のどちらからも呼ぶ）"""
+    """依頼を完了にする（学生の完了・高齢者の評価のどちらからも呼ぶ）
+
+    トークテーマは、呼ぶ側が先に _saved_talk_theme() で作っておく。
+    ここでAIを待つと、そのあいだデータベースがほかの人の操作を受け付けられなくなるため。
+    """
     with transaction.atomic():
         help_request.status = HelpRequest.Status.DONE
         help_request.save(update_fields=["status"])
-        _saved_talk_theme(help_request)
         # 保存が確定してから、ご家族へ活動報告を送る
         transaction.on_commit(lambda: safety.notify_family(help_request))
 
@@ -278,6 +325,9 @@ def student_home(request):
         "tab": tab,
         # タブのバッジに出す「これからの依頼」の件数
         "accepted_count": accepted_requests.count(),
+        # 高齢者が取り消した依頼は、予定の時間が過ぎるまで知らせる
+        "canceled_requests": my_requests.filter(
+            status=HelpRequest.Status.CANCELED, end_at__gt=timezone.now()),
     }
     if tab == "accepted":
         context.update({
@@ -324,8 +374,9 @@ def student_accepted_requests(request):
 
 @login_required
 def mypage(request):
-    """役割に応じたマイページへ振り分ける（役割がなければ新規登録へ）"""
-    return redirect(_mypage_url_name(request.user) or "select_role")
+    """役割に応じたマイページへ振り分ける（役割がなければ、運営は学生証の確認へ、ほかは新規登録へ）"""
+    fallback = "staff_student_ids" if request.user.is_staff else "select_role"
+    return redirect(_mypage_url_name(request.user) or fallback)
 
 
 def _mypage(request, model, form_class, template_name, url_name):
@@ -385,7 +436,11 @@ def student_id_card(request, pk):
     profile = get_object_or_404(StudentProfile, pk=pk)
     if not profile.student_id_card:
         raise Http404
-    return FileResponse(profile.student_id_card.open("rb"))
+    try:
+        return FileResponse(profile.student_id_card.open("rb"))
+    except FileNotFoundError:
+        # データベースだけを別のPCから写したときなど、画像のファイルがない
+        raise Http404("学生証のファイルが見つかりません")
 
 
 def _waiting_student_ids():
@@ -505,6 +560,7 @@ def elderly_home(request):
 
 
 @login_required
+@_handle_stale
 def elderly_review(request, pk):
     """ありがとう送信（評価）: 来てくれた学生を星で評価する。
 
@@ -533,6 +589,8 @@ def elderly_review(request, pk):
             review = form.save(commit=False)
             review.help_request = help_request
             review.reviewer = request.user
+            if help_request.status == HelpRequest.Status.ACCEPTED:
+                _saved_talk_theme(help_request)
             try:
                 with transaction.atomic():
                     review.save()
@@ -579,16 +637,24 @@ def _schedule_from_text(desired_time, today):
         except ValueError:
             pass
 
-    start, end = 10, 12
+    start, end = time(10), time(12)
     for word, hours in _TIME_RANGES:
         if word in desired_time:
-            start, end = hours
+            start, end = time(hours[0]), time(hours[1])
             break
-    m = re.search(r"(\d{1,2})時", desired_time)
-    if m and int(m.group(1)) <= 21:
-        start = int(m.group(1))
-        end = start + 2
-    return day, time(start), time(end)
+    # 「15時」「3時半」「14:30」（「2時間」の「2時」は時刻ではない）
+    m = re.search(r"(\d{1,2})(?:時(?!間)(?:(半)|(\d{1,2})分)?|:(\d{2}))", desired_time)
+    if m:
+        hour = int(m.group(1))
+        minute = 30 if m.group(2) else int(m.group(3) or m.group(4) or 0)
+        morning = any(word in desired_time for word in ("午前", "朝"))
+        afternoon = any(word in desired_time for word in ("午後", "夕方", "夜"))
+        # 「午後3時」は15時。午前・午後がない1〜5時も、夜中ではなく昼すぎと考える
+        if (afternoon and hour < 12) or (not morning and 1 <= hour <= 5):
+            hour += 12
+        if hour <= 21 and minute < 60:
+            start, end = time(hour, minute), time(hour + 2, minute)
+    return day, start, end
 
 
 # AIが聞き取れなかった項目 → 確認画面に出す名前
@@ -783,23 +849,40 @@ def elderly_request_status(request, pk):
     })
 
 
-@require_POST
 @login_required
 def cancel_request(request, pk):
-    """依頼を取り消す（募集中のときだけ。学生が引き受けたあとは取り消せない）"""
+    """依頼を取り消す（募集中のときと、引き受けた学生がまだ到着していないとき）
+
+    学生が決まっているときは、確認画面で「取り消す」を押してから取り消す。
+    高齢者の都合なので、学生のキャンセル率には数えない。
+    """
     if response := _senior_only(request):
         return response
 
-    get_object_or_404(HelpRequest, pk=pk, requester=request.user)
-    # 募集中のときだけ更新する。学生が同時に引き受けたときは、引き受けた方が優先される
-    canceled = HelpRequest.objects.filter(
-        pk=pk, requester=request.user, status=HelpRequest.Status.OPEN,
-    ).update(status=HelpRequest.Status.CANCELED)
-    if canceled:
-        messages.success(request, "お願いを取り消しました。")
-    else:
-        messages.info(request, "学生がすでに引き受けているため、取り消せませんでした。")
-    return redirect("my_requests")
+    help_request = get_object_or_404(HelpRequest, pk=pk, requester=request.user)
+    if not help_request.can_cancel:
+        messages.info(request, "学生さんが到着しているか、すでに終わっているため、取り消せませんでした。")
+        return redirect("my_requests")
+
+    helper_id = help_request.helper_id
+    # 待機画面を見ているあいだに学生が決まった・変わったときは、取り消す前にもう一度たしかめる
+    confirmed = helper_id is None or request.POST.get("helper") == str(helper_id)
+    if request.method == "POST" and confirmed:
+        # 見ていたときから状態が変わっていないときだけ取り消す
+        canceled = HelpRequest.objects.filter(
+            pk=pk, requester=request.user, status=help_request.status,
+            helper_id=helper_id, checked_in_at__isnull=True,
+        ).update(status=HelpRequest.Status.CANCELED)
+        if canceled:
+            messages.success(request, "お願いを取り消しました。")
+        else:
+            messages.info(request, "お願いの状態が変わったため、取り消せませんでした。もう一度ようすを見てください。")
+        return redirect("my_requests")
+
+    return render(request, "elderly_cancel.html", {
+        "help_request": help_request,
+        "helper_profile": StudentProfile.objects.filter(user=helper_id).first() if helper_id else None,
+    })
 
 
 @login_required
@@ -884,6 +967,7 @@ def student_request_detail(request, pk):
         "talk_theme": (help_request.talk_theme.text if hasattr(help_request, "talk_theme")
                        else _talk_theme_text(help_request, use_ai=False)),
         "is_open": is_open,
+        "is_mine": is_mine,
         "can_accept": is_open and block is None,
         "block": block,
         "block_message": safety.block_message(block),
@@ -895,6 +979,7 @@ def student_request_detail(request, pk):
 
 # 学生側の活動中（トークテーマ表示）ページ
 @login_required
+@_handle_stale
 def student_session_active(request, pk):
     """活動中: 引き受けた依頼の内容と、お話しするトークテーマを見る"""
     if response := _student_only(request):
@@ -910,6 +995,8 @@ def student_session_active(request, pk):
 
     return render(request, 'student_session_active.html', {
         "support_contact": settings.SUPPORT_CONTACT,
+        # 高齢者が取り消したときなどに、自動で画面を切り替える
+        "live": _live(request, "student"),
         "help_request": help_request,
         "requester_profile": SeniorProfile.objects.filter(user=help_request.requester).first(),
         # 初めて開いたときにAIで作って保存し、次からは保存したものを見せる
@@ -926,16 +1013,20 @@ def _helper_request(request, pk):
 
 @require_POST
 @login_required
+@_handle_stale
 def check_in(request, pk):
     """安全チェック: 依頼先に着いたことを記録する"""
     help_request = _helper_request(request, pk)
-    HelpRequest.objects.filter(pk=help_request.pk, checked_in_at__isnull=True).update(
-        checked_in_at=timezone.now())
+    # 同時に取り消されたときは、記録しない（開き直した画面で取り消しを知らせる）
+    HelpRequest.objects.filter(
+        pk=help_request.pk, helper=request.user, status=HelpRequest.Status.ACCEPTED,
+        checked_in_at__isnull=True).update(checked_in_at=timezone.now())
     return redirect("student_session_active", pk=pk)
 
 
 @require_POST
 @login_required
+@_handle_stale
 def check_out(request, pk):
     """安全チェック: 無事に終わって、依頼先を出たことを記録する"""
     help_request = _helper_request(request, pk)
@@ -997,6 +1088,7 @@ def student_release_request(request, pk):
 
 # 学生から高齢者への評価（ありがとう）
 @login_required
+@_handle_stale
 def student_thanks(request, pk):
     """完了した依頼の高齢者に、星で評価を送る（1つの依頼につき1回）"""
     if response := _student_only(request):
@@ -1034,6 +1126,7 @@ def student_thanks(request, pk):
 
 # 学生側の完了報告（学びの記録）ページ
 @login_required
+@_handle_stale
 def student_review(request, pk):
     """完了報告: 今日の学びを書いて送ると、依頼が完了になる（書き直しもできる）"""
     if response := _student_only(request):
@@ -1049,6 +1142,8 @@ def student_review(request, pk):
     report = SafetyReport.objects.filter(help_request=help_request, reporter=request.user).first()
     safety_form = SafetyReportForm(request.POST or None, instance=report)
     if request.method == "POST" and form.is_valid() and safety_form.is_valid():
+        if help_request.status == HelpRequest.Status.ACCEPTED:
+            _saved_talk_theme(help_request)
         with transaction.atomic():
             form.save()
             if help_request.checked_in_at and not help_request.checked_out_at:
@@ -1175,6 +1270,7 @@ def _chat_message_data(message, user, names):
 
 
 @login_required
+@_handle_stale
 def chat(request, pk):
     """チャット画面: メッセージを読む・送る"""
     help_request = _chat_request(request, pk)

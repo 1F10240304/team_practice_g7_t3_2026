@@ -114,7 +114,8 @@ def _float(value):
 
 def _parse_time(value):
     try:
-        return time.fromisoformat(value) if value else None
+        # 画面の時間の欄からは "10:00" の形で届く。時差つきの値などは使わない
+        return time.fromisoformat(value).replace(tzinfo=None) if value else None
     except ValueError:
         return None
 
@@ -167,7 +168,7 @@ def filter_requests(help_requests, params):
       距離の上限（km）が選ばれていれば、それより遠い依頼と、位置が分からない依頼は外す。
       （絞り込みは丸める前の距離で行う）
     - 空き時間（日にち＋何時から〜何時まで）が選ばれていれば、
-      その時間の中に収まる依頼だけを残す。
+      その時間の中に収まる依頼だけを残す。日にちがなければ、どの日でも時間帯だけで比べる。
     """
     origin = (params["lat"], params["lng"]) if params["lat"] is not None else None
     tz = timezone.get_current_timezone()
@@ -190,6 +191,12 @@ def filter_requests(help_requests, params):
                 continue
         if free_start and not (free_start <= r.start_at and r.end_at <= free_end):
             continue
+        if not params["date"]:
+            start, end = timezone.localtime(r.start_at, tz), timezone.localtime(r.end_at, tz)
+            if params["free_from"] and start.time() < params["free_from"]:
+                continue
+            if params["free_to"] and (end.date() > start.date() or end.time() > params["free_to"]):
+                continue
         r.sort_key = (exact is None, exact or 0, r.start_at)
         result.append(r)
     if origin:

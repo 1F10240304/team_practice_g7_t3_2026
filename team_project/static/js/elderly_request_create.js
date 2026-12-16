@@ -48,7 +48,14 @@ if (!SpeechRecognition) {
 
     // 話すのをやめて少したつと、ブラウザが自動で止める
     recognition.addEventListener('end', () => setRecording(false));
-    recognition.addEventListener('error', () => setRecording(false));
+    recognition.addEventListener('error', (event) => {
+        setRecording(false);
+        // マイクが許可されていない・http で開いたときなどは、文字で書いてもらう
+        if (['not-allowed', 'service-not-allowed', 'audio-capture', 'network'].includes(event.error)) {
+            unsupportedText.textContent = 'マイクを使えませんでした。上の欄に書いてください。';
+            unsupportedText.classList.remove('hidden');
+        }
+    });
 
     micBtn.addEventListener('click', () => {
         if (isRecording) {

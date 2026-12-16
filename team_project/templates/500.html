@@ -1,0 +1,20 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>うまく表示できませんでした | ここにいるよ</title>
+    <link rel="stylesheet" href="{% static 'css/style.css' %}">
+</head>
+<body>
+    <header class="header">
+        <h1 class="header-title">ここにいるよ</h1>
+    </header>
+    <main class="main-content">
+        <h2 class="question-text">うまく表示できませんでした</h2>
+        <p class="instruction-text">少し時間をおいて、もう一度お試しください。</p>
+        <a href="{% url 'home' %}" class="btn-submit">ホームに戻る</a>
+    </main>
+</body>
+</html>

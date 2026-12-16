@@ -30,7 +30,7 @@
         </div>
 
         <!-- 【状態1】待機中の表示（まだだれも引き受けていないとき） -->
-        <div id="waiting-state" class="status-container{% if helper_profile %} hidden{% endif %}">
+        <div id="waiting-state" class="status-container{% if help_request.helper %} hidden{% endif %}">
             <div class="received-icon">🔍</div>
             {% if help_request.helper_released_at %}
                 <p class="my-request-status status-canceled">⚠️ 引き受けた学生がキャンセルしました。もう一度、学生を探しています</p>
@@ -52,14 +52,14 @@
         </div>
 
         <!-- 【状態2】マッチング完了の表示（学生が引き受けたとき） -->
-        <div id="matched-state" class="status-container{% if not helper_profile %} hidden{% endif %}">
+        <div id="matched-state" class="status-container{% if not help_request.helper %} hidden{% endif %}">
             <h2 class="question-text matched-title">学生さんが決まりました！</h2>
             <p class="instruction-text">以下の学生が向かいます。</p>
 
             <div class="student-card">
                 <div class="student-avatar">🧑‍🎓</div>
-                {% if helper_profile %}
-                    <div class="student-name">{{ helper_profile.name }} さん</div>
+                {% if help_request.helper %}
+                    <div class="student-name">{{ helper_profile.name|default:"学生" }} さん</div>
                     <div class="student-info">{{ helper_profile.university }}</div>
                     {% if helper_stats %}{% include "_student_stats.html" with stats=helper_stats plain=True %}{% endif %}
                 {% else %}
@@ -79,6 +79,11 @@
                     <!-- 学生が来る前に押すと依頼が終わってしまうので、時間になるまで出さない -->
                     <p class="instruction-text">学生さんが来たら、ここから「ありがとう」を送れます。</p>
                 {% endif %}
+                <a href="{% url 'my_requests' %}" class="back-link">お願いした一覧を見る</a>
+                <a href="{% url 'elderly_home' %}" class="back-link">ホームに戻る</a>
+                {% if help_request.can_cancel %}
+                    <p><a href="{% url 'cancel_request' help_request.pk %}" class="cancel-btn">都合が悪くなったので、取り消す</a></p>
+                {% endif %}
             {% else %}
                 <!-- デモ表示のときは本当の学生がいないので、評価には進めない -->
                 <p class="instruction-text">（デモ表示です。学生が実際に引き受けると、ここから「ありがとう」を送れます）</p>
@@ -88,7 +93,7 @@
         </div>
 
         {# 学祭・プレゼン用のデモ用ボタン。.env に DEMO_MODE=1 と書いたときだけ表示される #}
-        {% if demo_mode and not helper_profile %}
+        {% if demo_mode and not help_request.helper %}
             <button id="demo-match-btn" class="demo-btn" type="button">
                 【デモ用】学生が見つかったことにする魔法のボタン
             </button>
