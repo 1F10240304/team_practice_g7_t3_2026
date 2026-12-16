@@ -39,6 +39,10 @@
       {% endfor %}
     {% endif %}
 
+    {% for r in canceled_requests %}
+      <p class="home-message">「{{ r.title }}」（{{ r.start_at|date:"n/j（D） H:i" }}）は、依頼した方の都合で取り消されました。行かなくて大丈夫です。キャンセル率には数えません。</p>
+    {% endfor %}
+
     {% if tab == "accepted" %}
       <h2 class="home-title">これからの依頼</h2>
       {% for r in accepted_requests %}

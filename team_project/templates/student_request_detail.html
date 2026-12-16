@@ -94,6 +94,14 @@
         </div>
         {% elif help_request.is_expired %}
         <p class="w-full text-center text-gray-500 font-bold py-4">この依頼は希望の時間が過ぎています</p>
+        {% elif is_mine and help_request.status == "accepted" %}
+        <a href="{% url 'student_session_active' help_request.pk %}" class="w-full bg-orange-500 hover:bg-orange-600 text-white font-bold py-4 rounded-full text-xl text-center shadow-lg">
+            あなたが引き受けた依頼です（活動の画面へ）
+        </a>
+        {% elif help_request.status == "canceled" %}
+        <p class="w-full text-center text-gray-500 font-bold py-4">この依頼は、依頼した方の都合で取り消されました</p>
+        {% elif help_request.status == "done" %}
+        <p class="w-full text-center text-gray-500 font-bold py-4">この依頼は完了しています</p>
         {% else %}
         <p class="w-full text-center text-gray-500 font-bold py-4">この依頼はすでに引き受けられています</p>
         {% endif %}

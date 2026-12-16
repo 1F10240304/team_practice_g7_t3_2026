@@ -1,0 +1,38 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>お願いの取り消し | ここにいるよ</title>
+    <link rel="stylesheet" href="{% static 'css/style.css' %}">
+</head>
+<body>
+    <header class="header">
+        <h1 class="header-title">ここにいるよ</h1>
+    </header>
+
+    <main class="main-content">
+        <h2 class="question-text">このお願いを取り消しますか？</h2>
+
+        <div class="status-request">
+            <p class="status-request-title">{{ help_request.title }}</p>
+            <p>{{ help_request.start_at|date:"n/j（D） H:i" }} 〜 {{ help_request.end_at|date:"H:i" }}　{{ help_request.area }}</p>
+        </div>
+
+        {% if help_request.helper %}
+            <p class="instruction-text">
+                {{ helper_profile.name|default:"学生" }}さんが来てくれる予定です。<br>
+                取り消すと、{{ helper_profile.name|default:"学生" }}さんの画面にお知らせが出ます。
+            </p>
+        {% endif %}
+
+        <form method="post" action="{% url 'cancel_request' help_request.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="helper" value="{{ help_request.helper_id|default_if_none:'' }}">
+            <button type="submit" class="cancel-btn">取り消す</button>
+        </form>
+        <a href="{% url 'elderly_request_status' help_request.pk %}" class="back-link">やめて戻る</a>
+    </main>
+</body>
+</html>

@@ -23,6 +23,9 @@
 
     <!-- メインコンテンツ -->
     <main class="main-content">
+        {% for message in messages %}
+            <p class="my-request-message">{{ message }}</p>
+        {% endfor %}
         <!-- ユーザーへの声かけ -->
         <div>
             <p class="greeting-text">{{ profile.name }}さん、こんにちは！</p>
@@ -58,7 +61,7 @@
                                 🤝 {{ r.helper.studentprofile.name|default:"学生" }} さんが来てくれます
                             </p>
                             {% if r.helper_stats %}{% include "_student_stats.html" with stats=r.helper_stats plain=True %}{% endif %}
-                            <a href="{% url 'elderly_request_status' r.pk %}" class="my-request-link">ようすを見る</a>
+                            <a href="{% url 'elderly_request_status' r.pk %}" class="my-request-link">ようすを見る{% if r.can_cancel %}・取り消す{% endif %}</a>
                             {% if r.can_thank %}
                                 <a href="{% url 'elderly_review' r.pk %}" class="my-request-thanks">終わったので、ありがとうを送る</a>
                             {% endif %}

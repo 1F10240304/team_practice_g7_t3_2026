@@ -513,3 +513,27 @@ class RestrictedRequesterAcceptTests(TestCase):
         self.client.post(reverse("accept_request", args=[help_request.pk]))
         help_request.refresh_from_db()
         self.assertEqual(help_request.helper, student)
+
+
+class SearchEdgeCaseTests(TestCase):
+    """検索条件のおかしな値・時間だけの指定"""
+
+    def setUp(self):
+        user = User.objects.create_user(username="edge", password="pass")
+        StudentProfile.objects.create(user=user, name="学生", university="大学")
+        tomorrow = timezone.localtime(timezone.now() + timedelta(days=1))
+        start = tomorrow.replace(hour=14, minute=0, second=0, microsecond=0)
+        HelpRequest.objects.create(title="午後の依頼", area="北区", start_at=start,
+                                   end_at=start + timedelta(hours=1))
+        self.client.force_login(user)
+
+    def _home(self, **params):
+        return self.client.get(reverse("student_home"), params)
+
+    def test_時差つきの時間でもエラーにならない(self):
+        self.assertEqual(self._home(date="2030-01-01", free_from="10:00+09:00").status_code, 200)
+
+    def test_日にちがなくても時間帯で絞り込める(self):
+        self.assertContains(self._home(free_from="13:00", free_to="16:00"), "午後の依頼")
+        self.assertNotContains(self._home(free_to="12:00"), "午後の依頼")
+        self.assertNotContains(self._home(free_from="15:00"), "午後の依頼")
