@@ -68,7 +68,8 @@
 
         <!-- 
             引き受けるボタン（フォーム）
-            この依頼のIDで "accept_request"（引き受け処理）へデータを送ります。募集中のときだけ表示します
+            この依頼のIDで "accept_request"（引き受け処理）へデータを送ります。
+            まだ引き受けられないときは、押せないボタンと、その理由・次にすることを表示します
         -->
         {% if can_accept %}
         <form action="{% url 'accept_request' pk=help_request.pk %}" method="POST" class="w-full">
@@ -79,26 +80,29 @@
                 <span>🤝</span> この依頼を引き受ける
             </button>
         </form>
-        {% elif block %}
+        {% elif is_open %}
+        <button type="button" disabled class="w-full bg-gray-300 text-white font-bold py-4 rounded-full text-xl flex justify-center items-center gap-2 mb-4 cursor-not-allowed">
+            <span>🔒</span> この依頼を引き受ける
+        </button>
         <div class="w-full bg-white rounded-2xl p-5 border-2 border-yellow-200 text-center">
-            <p class="text-gray-700 font-bold mb-3">🔒 {{ block_message }}</p>
+            <p class="text-gray-700 font-bold mb-3">{{ block_message }}</p>
             {% if block == "training" %}
                 <a href="{% url 'student_training' %}?next={{ request.path|urlencode }}" class="inline-block bg-orange-500 hover:bg-orange-600 text-white font-bold py-3 px-6 rounded-full">安心講習を受ける</a>
             {% elif block == "id" %}
                 <a href="{% url 'student_mypage' %}" class="inline-block bg-orange-500 hover:bg-orange-600 text-white font-bold py-3 px-6 rounded-full">学生証を登録する</a>
             {% endif %}
         </div>
-        {% elif is_open %}
-        <p class="w-full text-center text-gray-500 font-bold py-4">この依頼は引き受けられません</p>
+        {% elif help_request.is_expired %}
+        <p class="w-full text-center text-gray-500 font-bold py-4">この依頼は希望の時間が過ぎています</p>
         {% else %}
         <p class="w-full text-center text-gray-500 font-bold py-4">この依頼はすでに引き受けられています</p>
         {% endif %}
 
         <!-- 戻るリンク -->
         <div class="mt-8">
-            <!-- 学生ホームの依頼一覧へ戻る -->
+            <!-- 学生ホーム（近くの依頼の一覧）へ戻る -->
             <a href="{% url 'student_home' %}" class="text-gray-400 hover:text-gray-600 underline font-medium transition">
-                一覧に戻る
+                ホームに戻る
             </a>
         </div>
     </main>
