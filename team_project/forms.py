@@ -92,17 +92,10 @@ class HelpRequestForm(forms.ModelForm):
 
 
 class LearningMemoForm(forms.ModelForm):
-    """学生の完了報告（今日教わったこと・気づき。空のままでは送れない）"""
+    """学生の完了報告（今日教わったこと・気づき。つらい活動だった日などは、書かなくてもよい）"""
     class Meta:
         model = HelpRequest
         fields = ["learning_memo"]
-        error_messages = {
-            "learning_memo": {"required": "今日教わったことや気づいたことを、ひとこと書いてください。"},
-        }
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["learning_memo"].required = True
 
 
 class ReviewForm(forms.ModelForm):
@@ -128,6 +121,12 @@ class SafetyReportForm(forms.ModelForm):
         error_messages = {
             "level": {"required": "安心チェックを選んでください。"},
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # 「---------」のような空の選択肢を消す（最初は何も選ばれていない状態にする）
+        self.fields["level"].choices = [
+            c for c in self.fields["level"].choices if c[0] != ""]
 
     def clean(self):
         cleaned_data = super().clean()

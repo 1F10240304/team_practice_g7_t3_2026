@@ -378,7 +378,7 @@ class SeniorAddressNoteTests(TestCase):
 class TrainingAndConfirmTextTests(TestCase):
     def test_講習Q2の選択肢(self):
         from .safety import TRAINING_QUIZ
-        self.assertEqual(TRAINING_QUIZ[1]["choices"][1], "アプリのルールなので")
+        self.assertEqual(TRAINING_QUIZ[1]["choices"][1], "アプリのルールなので、お金は預からずに断る")
         self.assertEqual(TRAINING_QUIZ[1]["answer"], 1)   # 正解の番号は変わらない
 
     def test_確認画面の入力欄は枠いっぱいに広がる(self):

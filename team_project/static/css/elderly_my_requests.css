@@ -35,14 +35,19 @@
     margin: 10px 0 0;
     color: #4b5563;
 }
-.status-canceled { color: #9ca3af; }
+.status-canceled { color: #4b5563; }
 
 .my-request-link {
-    display: inline-block;
-    margin-top: 10px;
-    vertical-align: middle;
+    display: block;
+    margin-top: 12px;
+    padding: 12px 20px;
+    border: 2px solid #ea580c;
+    border-radius: 999px;
+    background: white;
+    color: #c2410c;
     font-size: 18px;
-    color: #ea580c;
+    text-align: center;
+    text-decoration: none;
 }
 
 .my-request-message {
@@ -58,10 +63,10 @@
 
 /* カードの中の「ありがとうを送る」ボタン（画面下の大きなボタンより控えめにする） */
 .my-request-thanks {
-    display: inline-block;
-    vertical-align: middle;
-    margin: 10px 0 0 12px;
-    padding: 8px 20px;
+    display: block;
+    margin: 16px 0 0;
+    padding: 12px 20px;
+    text-align: center;
     font-size: 17px;
     font-weight: bold;
     color: white;

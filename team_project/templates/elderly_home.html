@@ -29,6 +29,13 @@
             <h2 class="question-text">今日はどうしますか？</h2>
         </div>
 
+        <!-- ① 手伝ってほしいボタン -->
+        <a href="{% url 'create_request' %}" class="btn-menu btn-help">
+            <div class="btn-icon">🙋‍♀️</div>
+            <h3>手伝ってほしい</h3>
+            <p>買い物、電球交換、ちょっとした作業など</p>
+        </a>
+
         <!-- いま進んでいるお願いの状況（学生が引き受けると自動で切り替わる） -->
         {% if active_requests %}
             <section class="home-status">
@@ -50,10 +57,10 @@
                             <p class="my-request-status status-accepted">
                                 🤝 {{ r.helper.studentprofile.name|default:"学生" }} さんが来てくれます
                             </p>
-                            {% if r.helper_stats %}{% include "_student_stats.html" with stats=r.helper_stats %}{% endif %}
+                            {% if r.helper_stats %}{% include "_student_stats.html" with stats=r.helper_stats plain=True %}{% endif %}
                             <a href="{% url 'elderly_request_status' r.pk %}" class="my-request-link">ようすを見る</a>
                             {% if r.can_thank %}
-                                <a href="{% url 'elderly_review' r.pk %}" class="my-request-thanks">終わったらありがとうを送る</a>
+                                <a href="{% url 'elderly_review' r.pk %}" class="my-request-thanks">終わったので、ありがとうを送る</a>
                             {% endif %}
                         {% endif %}
                     </div>
@@ -61,12 +68,6 @@
             </section>
         {% endif %}
 
-        <!-- ① 手伝ってほしいボタン -->
-        <a href="{% url 'create_request' %}" class="btn-menu btn-help">
-            <div class="btn-icon">🙋‍♀️</div>
-            <h3>手伝ってほしい</h3>
-            <p>買い物、電球交換、ちょっとした作業など</p>
-        </a>
 
         <!-- ② 履歴ボタン（お話したいボタンと差し替え！） -->
         <a href="{% url 'elderly_history' %}" class="btn-menu" style="background-color: white; border: 4px solid #10b981; color: #059669;">

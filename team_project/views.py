@@ -3,6 +3,7 @@ import re
 from datetime import date, time, timedelta
 from urllib.parse import urlencode
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.admin.views.decorators import staff_member_required
@@ -620,7 +621,8 @@ def _student_stats(user):
     """
     done_count = HelpRequest.objects.filter(
         helper=user, status=HelpRequest.Status.DONE).count()
-    cancellations = Cancellation.objects.filter(student=user)
+    # 体調不良などやむを得ない事情のキャンセルは、率にも直前キャンセルにも数えない
+    cancellations = Cancellation.objects.filter(student=user, is_unavoidable=False)
     canceled_count = cancellations.count()
     resolved_count = done_count + canceled_count
     # 高齢者が送った評価（星）だけを数える
@@ -635,6 +637,8 @@ def _student_stats(user):
         "cancel_rate": round(canceled_count / resolved_count * 100) if resolved_count else None,
         "rating_count": len(ratings),
         "avg_rating": round(sum(ratings) / len(ratings), 1) if ratings else None,
+        "unavoidable_count": Cancellation.objects.filter(
+            student=user, is_unavoidable=True).count(),
         "last_minute_hours": LAST_MINUTE_HOURS,
     }
 
@@ -780,6 +784,7 @@ def elderly_request_status(request, pk):
         helper_profile = StudentProfile.objects.filter(user=help_request.helper).first()
         helper_stats = _student_stats(help_request.helper)
     return render(request, "elderly_status.html", {
+        "demo_mode": settings.DEMO_MODE,
         "help_request": help_request,
         "helper_profile": helper_profile,
         "helper_stats": helper_stats,
@@ -913,6 +918,7 @@ def student_session_active(request, pk):
         return redirect(_student_accepted_url())
 
     return render(request, 'student_session_active.html', {
+        "support_contact": settings.SUPPORT_CONTACT,
         "help_request": help_request,
         "requester_profile": SeniorProfile.objects.filter(user=help_request.requester).first(),
         # 初めて開いたときにAIで作って保存し、次からは保存したものを見せる
@@ -983,7 +989,8 @@ def student_release_request(request, pk):
                 # キャンセル率・直前キャンセルの回数のために、キャンセルの記録を残す
                 Cancellation.objects.create(
                     student=request.user, help_request=help_request,
-                    is_last_minute=last_minute)
+                    is_last_minute=last_minute,
+                    is_unavoidable=request.POST.get("unavoidable") == "on")
         if released:
             messages.info(request, "引き受けをキャンセルしました。依頼は募集中に戻りました。")
         else:

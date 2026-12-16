@@ -11,24 +11,24 @@
     <link rel="stylesheet" href="{% static 'css/style.css' %}">
     <link rel="stylesheet" href="{% static 'css/safety.css' %}">
 </head>
-<body class="bg-blue-50 text-gray-800 font-sans antialiased min-h-screen flex flex-col">
+<body class="bg-orange-50 text-gray-800 font-sans antialiased min-h-screen flex flex-col">
 
     <!-- ヘッダー -->
-    <header class="bg-white shadow-sm py-4 px-6 text-center border-b border-blue-100">
-        <h1 class="text-xl font-bold text-blue-500 tracking-wider">ここにいるよ</h1>
+    <header class="bg-white shadow-sm py-4 px-6 text-center border-b border-orange-100">
+        <h1 class="text-xl font-bold text-orange-500 tracking-wider">ここにいるよ</h1>
     </header>
 
     <!-- メインコンテンツ -->
     <main class="flex-grow flex flex-col items-center p-6 w-full max-w-md mx-auto">
         
         <!-- 🔴 進行中であることを示すパルスバッジ -->
-        <div class="bg-blue-100 text-blue-700 font-bold px-5 py-2 rounded-full mb-6 flex items-center gap-3 shadow-sm">
-            <span class="w-3 h-3 bg-blue-500 rounded-full animate-pulse"></span>
-            現在、活動中（マッチング完了）
+        <div class="bg-orange-100 text-orange-700 font-bold px-5 py-2 rounded-full mb-6 flex items-center gap-3 shadow-sm">
+            <span class="w-3 h-3 bg-orange-500 rounded-full animate-pulse"></span>
+            現在、活動中
         </div>
 
         <!-- 誰の、何の依頼か（コンパクトに表示） -->
-        <div class="bg-white rounded-2xl p-5 shadow-sm border border-blue-100 w-full mb-6 flex items-center gap-4">
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-orange-100 w-full mb-6 flex items-center gap-4">
             <div class="text-4xl">👵</div>
             <div>
                 <p class="text-sm text-gray-500 font-bold">{% if requester_profile %}{{ requester_profile.name }}さん{% else %}依頼者{% endif %}（{{ help_request.area }}）</p>
@@ -37,12 +37,12 @@
         </div>
 
         <!-- 🏠 行き先（引き受けた学生にだけ見える住所と日時） -->
-        <div class="bg-white rounded-2xl p-5 shadow-sm border border-blue-100 w-full mb-6">
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-orange-100 w-full mb-6">
             <p class="text-sm text-gray-500 font-bold mb-1">🏠 行き先</p>
             {% if help_request.address %}
                 <p class="text-lg font-bold text-gray-800 break-words">{{ help_request.address }}</p>
                 <a href="https://www.google.com/maps/search/?api=1&amp;query={{ help_request.address|urlencode }}"
-                   target="_blank" rel="noopener" class="text-blue-500 hover:text-blue-700 text-sm underline font-medium">
+                   target="_blank" rel="noopener" class="text-orange-500 hover:text-orange-700 text-sm underline font-medium">
                     地図で見る
                 </a>
             {% else %}
@@ -71,10 +71,18 @@
                 {% endfor %}
             </ul>
             <p class="safety-rules-note text-xs text-gray-500 mt-3">「アプリのルールなのでできません」と、この画面を見せて断ってかまいません。</p>
+            <!-- 🚨 危険を感じたときの連絡先 -->
+            <div id="emergency-contact" class="mt-4 rounded-xl border-2 border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                <p class="font-bold">🚨 危険を感じたら、その場を離れて連絡してください</p>
+                <p class="mt-1">緊急のとき：<strong>110番</strong>（警察）・<strong>119番</strong>（救急）</p>
+                {% if support_contact %}
+                    <p class="mt-1">運営への連絡：{{ support_contact }}</p>
+                {% endif %}
+            </div>
         </section>
 
         <!-- ✅ 安全チェック（到着・終了） -->
-        <section class="bg-white rounded-2xl p-5 shadow-sm border border-blue-100 w-full mb-6">
+        <section class="bg-white rounded-2xl p-5 shadow-sm border border-orange-100 w-full mb-6">
             <p class="text-sm text-gray-500 font-bold mb-3">✅ 安全チェック</p>
             {% if not help_request.checked_in_at %}
                 <form method="post" action="{% url 'check_in' help_request.pk %}">
@@ -118,12 +126,12 @@
         </div>
 
         <!-- 依頼した高齢者とのチャット -->
-        <a href="{% url 'chat' help_request.pk %}" class="w-full bg-white hover:bg-blue-100 text-blue-600 border-2 border-blue-300 font-bold py-4 rounded-full text-lg shadow-sm transition flex justify-center items-center gap-2 mb-4">
+        <a href="{% url 'chat' help_request.pk %}" class="w-full bg-white hover:bg-orange-100 text-orange-600 border-2 border-orange-300 font-bold py-4 rounded-full text-lg shadow-sm transition flex justify-center items-center gap-2 mb-4">
             💬 {% if requester_profile %}{{ requester_profile.name }}さん{% else %}依頼者{% endif %}とチャットする
         </a>
 
         <!-- 完了報告ボタン（次の画面へ） -->
-        <a href="{% url 'student_review' help_request.pk %}" class="w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-4 rounded-full text-lg shadow-lg transition-transform transform hover:scale-105 flex justify-center items-center gap-2">
+        <a href="{% url 'student_review' help_request.pk %}" class="w-full bg-orange-500 hover:bg-orange-600 text-white font-bold py-4 rounded-full text-lg shadow-lg transition-transform transform hover:scale-105 flex justify-center items-center gap-2">
             ✅ 作業完了・学びを記録する
         </a>
 

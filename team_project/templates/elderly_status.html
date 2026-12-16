@@ -53,7 +53,7 @@
 
         <!-- 【状態2】マッチング完了の表示（学生が引き受けたとき） -->
         <div id="matched-state" class="status-container{% if not helper_profile %} hidden{% endif %}">
-            <h2 class="question-text matched-title">マッチングしました！</h2>
+            <h2 class="question-text matched-title">学生さんが決まりました！</h2>
             <p class="instruction-text">以下の学生が向かいます。</p>
 
             <div class="student-card">
@@ -61,7 +61,7 @@
                 {% if helper_profile %}
                     <div class="student-name">{{ helper_profile.name }} さん</div>
                     <div class="student-info">{{ helper_profile.university }}</div>
-                    {% if helper_stats %}{% include "_student_stats.html" with stats=helper_stats %}{% endif %}
+                    {% if helper_stats %}{% include "_student_stats.html" with stats=helper_stats plain=True %}{% endif %}
                 {% else %}
                     <!-- デモ用ボタンで表示するときの学生 -->
                     <div class="student-name">東洋 太郎 さん</div>
@@ -72,9 +72,9 @@
             <!-- 作業が終わった後の「ありがとう送信（レビュー）」ページへ繋ぐボタン -->
             {% if help_request.helper %}
                 <!-- 引き受けた学生とのチャット -->
-                <a href="{% url 'chat' help_request.pk %}" class="btn-submit">💬 学生さんとお話しする（チャット）</a>
+                <a href="{% url 'chat' help_request.pk %}" class="btn-submit">💬 学生さんにメッセージを送る</a>
                 {% if help_request.can_thank %}
-                    <a href="{% url 'elderly_review' help_request.pk %}" class="btn-submit">作業が終わったら押す</a>
+                    <a href="{% url 'elderly_review' help_request.pk %}" class="btn-submit">終わったので、ありがとうを送る</a>
                 {% else %}
                     <!-- 学生が来る前に押すと依頼が終わってしまうので、時間になるまで出さない -->
                     <p class="instruction-text">学生さんが来たら、ここから「ありがとう」を送れます。</p>
@@ -87,11 +87,8 @@
             {% endif %}
         </div>
 
-        <!-- ==========================================
-             学祭・プレゼン用の魔法のボタン（デモ用）
-             ※本番では消しますが、今は残しておきます
-        ========================================== -->
-        {% if not helper_profile %}
+        {# 学祭・プレゼン用のデモ用ボタン。.env に DEMO_MODE=1 と書いたときだけ表示される #}
+        {% if demo_mode and not helper_profile %}
             <button id="demo-match-btn" class="demo-btn" type="button">
                 【デモ用】学生が見つかったことにする魔法のボタン
             </button>

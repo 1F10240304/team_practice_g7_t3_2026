@@ -10,25 +10,25 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="{% static 'css/style.css' %}">
 </head>
-<body class="bg-blue-50 text-gray-800 font-sans antialiased min-h-screen flex flex-col">
+<body class="bg-orange-50 text-gray-800 font-sans antialiased min-h-screen flex flex-col">
 
     <!-- ヘッダー -->
-    <header class="bg-white shadow-sm py-4 px-6 text-center border-b border-blue-100">
-        <h1 class="text-xl font-bold text-blue-500 tracking-wider">ここにいるよ</h1>
+    <header class="bg-white shadow-sm py-4 px-6 text-center border-b border-orange-100">
+        <h1 class="text-xl font-bold text-orange-500 tracking-wider">ここにいるよ</h1>
     </header>
 
     <!-- メインコンテンツ -->
     <main class="flex-grow flex flex-col items-center p-6 w-full max-w-md mx-auto">
 
         <!-- どの依頼の評価か -->
-        <div class="bg-white rounded-2xl p-5 shadow-sm border border-blue-100 w-full mb-6">
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-orange-100 w-full mb-6">
             <p class="text-sm text-gray-500 font-bold">{{ help_request.start_at|date:"n/j（D）" }}　{{ help_request.area }}</p>
             <p class="text-lg font-bold text-gray-800">{{ help_request.title }}</p>
         </div>
 
         {% if review %}
             <!-- 【送信済み】評価を送ったあと -->
-            <div class="bg-white rounded-3xl p-6 shadow-md border-2 border-blue-100 w-full mb-8 text-center">
+            <div class="bg-white rounded-3xl p-6 shadow-md border-2 border-orange-100 w-full mb-8 text-center">
                 <div class="text-6xl mb-3">🌸</div>
                 <h2 class="text-2xl font-bold text-orange-600 mb-2">送信しました！</h2>
                 <p class="text-orange-400 text-xl mb-2">{% for i in "12345" %}{% if forloop.counter <= review.rating %}★{% else %}☆{% endif %}{% endfor %}</p>
@@ -43,7 +43,7 @@
                 {{ senior_profile.name|default:"依頼した方" }}さんとの活動はいかがでしたか？
             </p>
 
-            <div id="review-section" class="bg-white rounded-3xl p-6 shadow-md border-2 border-blue-100 w-full mb-8">
+            <div id="review-section" class="bg-white rounded-3xl p-6 shadow-md border-2 border-orange-100 w-full mb-8">
                 <form method="post" action="{% url 'student_thanks' help_request.pk %}">
                     {% csrf_token %}
 
@@ -66,9 +66,9 @@
                     <!-- ひとこと（書かなくてもよい） -->
                     <label for="{{ form.comment.id_for_label }}" class="block text-gray-700 font-bold mt-4 mb-2">ひとこと（書かなくても大丈夫です）</label>
                     <textarea id="{{ form.comment.id_for_label }}" name="{{ form.comment.html_name }}" rows="3"
-                              class="w-full border-2 border-blue-100 rounded-xl p-4 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-200 transition text-gray-700">{{ form.comment.value|default:"" }}</textarea>
+                              class="w-full border-2 border-orange-100 rounded-xl p-4 focus:outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-200 transition text-gray-700">{{ form.comment.value|default:"" }}</textarea>
 
-                    <button type="submit" class="w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-4 rounded-full text-lg shadow-lg transition-transform transform hover:scale-105 mt-6">
+                    <button type="submit" class="w-full bg-orange-500 hover:bg-orange-600 text-white font-bold py-4 rounded-full text-lg shadow-lg transition-transform transform hover:scale-105 mt-6">
                         評価を送る
                     </button>
                 </form>

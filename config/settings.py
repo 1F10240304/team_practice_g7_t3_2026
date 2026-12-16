@@ -50,6 +50,12 @@ if TESTING:
 # を書く（docs/deploy.md を参照）。
 DEBUG = _env_bool('DJANGO_DEBUG', '1')
 
+# 発表（デモ）のときだけ 1 にする。待機画面に「学生が見つかったことにする」ボタンが出る
+DEMO_MODE = _env_bool('DEMO_MODE', '0')
+
+# 運営への連絡先（学生の活動中の画面に表示する）。例: 電話 03-0000-0000 / メール support@example.com
+SUPPORT_CONTACT = os.environ.get('SUPPORT_CONTACT', '').strip()
+
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', '')
 if not SECRET_KEY:
     if not DEBUG:

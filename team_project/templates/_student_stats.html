@@ -1,4 +1,16 @@
-{# 学生の信頼実績（stats を渡して include する）: 完了・星・キャンセル率・直前キャンセル #}
+{# 学生の信頼実績（stats を渡して include する。plain=True なら高齢者向けのやさしい言葉） #}
+{% if plain %}
+<p class="student-stats">
+  <span class="student-stats-item">お手伝い <b>{{ stats.done_count }}</b>回</span>
+  {% if stats.avg_rating %}<span class="student-stats-item">★ <b>{{ stats.avg_rating }}</b>（{{ stats.rating_count }}件）</span>{% endif %}
+  {% if stats.resolved_count %}
+    <span class="student-stats-item">約束の取りやめ <b>{{ stats.canceled_count }}</b>回（<b>{{ stats.cancel_rate }}</b>%）</span>
+    <span class="student-stats-item{% if stats.last_minute_count %} is-warn{% endif %}">前日以内の取りやめ <b>{{ stats.last_minute_count }}</b>回</span>
+  {% else %}
+    <span class="student-stats-item">はじめての学生さんです</span>
+  {% endif %}
+</p>
+{% else %}
 <p class="student-stats">
   <span class="student-stats-item">完了 <b>{{ stats.done_count }}</b>回</span>
   {% if stats.avg_rating %}<span class="student-stats-item">★ <b>{{ stats.avg_rating }}</b>（{{ stats.rating_count }}件）</span>{% endif %}
@@ -8,4 +20,6 @@
   {% else %}
     <span class="student-stats-item">はじめての学生さんです</span>
   {% endif %}
+  {% if stats.unavoidable_count %}<span class="student-stats-item">やむを得ない事情 <b>{{ stats.unavoidable_count }}</b>回（数えません）</span>{% endif %}
 </p>
+{% endif %}

@@ -100,10 +100,20 @@ body {
 }
 
 /* 戻るリンク */
+/* 「ホームに戻る」などの移動も、押しやすいボタンの形にする */
 .back-link {
-    margin-top: 30px;
-    color: #9ca3af;
-    text-decoration: underline;
+    display: inline-block;
+    box-sizing: border-box;
+    max-width: 100%;
+    min-width: 220px;
+    margin-top: 24px;
+    padding: 14px 28px;
+    border: 2px solid #4b5563;
+    border-radius: 999px;
+    background: white;
+    color: #374151;
+    text-align: center;
+    text-decoration: none;
     font-size: 18px;
 }
 
@@ -209,6 +219,7 @@ body {
     border: 4px solid #fdba74;
     border-radius: 25px;
     padding: 40px 30px;
+    box-sizing: border-box;
     width: 100%;
     max-width: 400px;
     box-shadow: 0 10px 25px rgba(249, 115, 22, 0.2);
@@ -308,13 +319,17 @@ body {
 .home-header {
     position: relative;
 }
+/* マイページのボタンは、文字の横に置く。画面を拡大して狭くなったら、下に折り返す */
+.home-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px 16px;
+}
 .header-mypage {
-    position: absolute;
-    right: 16px;
-    top: 50%;
-    transform: translateY(-50%);
-    padding: 6px 16px;
-    font-size: 15px;
+    padding: 8px 18px;
+    font-size: 16px;
 }
 
 /* =========================================
@@ -322,7 +337,7 @@ body {
 ========================================= */
 .instruction-example {
     font-size: 14px;
-    color: #9ca3af;
+    color: #4b5563;
 }
 
 .request-form {
@@ -395,13 +410,17 @@ button.btn-submit {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    flex: 1;
+    flex: 1 1 140px;
+    min-width: 0;
 }
 .confirm-field label {
     font-size: 20px;
     font-weight: bold;
 }
 .confirm-field input {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
     padding: 10px;
     border: 2px solid #e5e7eb;
     border-radius: 10px;
@@ -410,7 +429,7 @@ button.btn-submit {
 }
 
 .confirm-hint {
-    color: #9ca3af;
+    color: #4b5563;
     font-size: 15px;
     margin: 0;
 }
@@ -426,6 +445,7 @@ button.btn-submit {
 
 .confirm-time {
     display: flex;
+    flex-wrap: wrap;
     gap: 12px;
 }
 
@@ -463,7 +483,7 @@ button.btn-submit {
     padding: 10px 20px;
     background: #e5e7eb;
     border-radius: 10px;
-    color: #9ca3af;
+    color: #4b5563;
     border: none;
     cursor: pointer;
 }

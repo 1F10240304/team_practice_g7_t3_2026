@@ -10,6 +10,38 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="{% static 'css/style.css' %}">
     <style>
+        /* 日時を選ぶ大きなボタン（指先が使いにくくても押しやすい大きさ） */
+        .quick-btn {
+            min-height: 60px;
+            border: 3px solid #fdba74;
+            border-radius: 1rem;
+            background: #fff;
+            color: #c2410c;
+            font-size: 1.25rem;
+            font-weight: 700;
+        }
+        .quick-btn.is-selected {
+            background: #f97316;
+            border-color: #f97316;
+            color: #fff;
+        }
+        /* 「来てほしい場所」の丸い選択肢も大きくする */
+        form input[type="radio"] {
+            width: 1.6rem;
+            height: 1.6rem;
+            flex-shrink: 0;
+        }
+        .choice-label {
+            min-height: 60px;
+            padding: 0.75rem 1rem;
+            border: 3px solid #e5e7eb;
+            border-radius: 1rem;
+            background: #fff;
+        }
+        .choice-label:has(input:checked) {
+            border-color: #f97316;
+            background: #fff7ed;
+        }
         /* 入力欄を枠いっぱいに広げる（広げないと、長い文が途中で切れて見える） */
         form .rounded-xl > input:not([type="radio"]) {
             width: 100%;
@@ -89,6 +121,21 @@
                         <div class="text-red-500 text-xs mt-1">{{ form.title.errors }}</div>
                     </div>
 
+                    <!-- ⚡ 日にちと時間帯を、大きなボタンで選ぶ（下の欄も直せる） -->
+                    <div id="quick-pick">
+                        <p class="block text-sm font-bold text-orange-500 mb-2">⚡ かんたんに選ぶ</p>
+                        <div class="grid grid-cols-3 gap-3 mb-3" role="group" aria-label="日にち">
+                            <button type="button" class="quick-btn" data-days="0">今日</button>
+                            <button type="button" class="quick-btn" data-days="1">明日</button>
+                            <button type="button" class="quick-btn" data-days="2">あさって</button>
+                        </div>
+                        <div class="grid grid-cols-3 gap-3" role="group" aria-label="時間帯">
+                            <button type="button" class="quick-btn" data-start="09:00" data-end="12:00">午前</button>
+                            <button type="button" class="quick-btn" data-start="13:00" data-end="17:00">午後</button>
+                            <button type="button" class="quick-btn" data-start="16:00" data-end="18:00">夕方</button>
+                        </div>
+                    </div>
+
                     <!-- 📅 日付 -->
                     <div>
                         <label for="{{ form.date.id_for_label }}" class="block text-sm font-bold text-orange-500 mb-1">
@@ -104,8 +151,8 @@
                     </div>
 
                     <!-- 🕘 時間（開始〜終了を横並びに） -->
-                    <div class="flex gap-4">
-                        <div class="flex-1">
+                    <div class="flex flex-wrap gap-4">
+                        <div class="flex-1 min-w-[9rem]">
                             <label for="{{ form.start_time.id_for_label }}" class="block text-sm font-bold text-orange-500 mb-1">
                                 🕘 {{ form.start_time.label }}
                             </label>
@@ -117,7 +164,7 @@
                         
                         <div class="flex items-end pb-3 text-gray-400 font-bold">〜</div>
                         
-                        <div class="flex-1">
+                        <div class="flex-1 min-w-[9rem]">
                             <label for="{{ form.end_time.id_for_label }}" class="block text-sm font-bold text-orange-500 mb-1">
                                 {{ form.end_time.label }}
                             </label>
@@ -143,9 +190,9 @@
                     <div>
                         <p class="block text-sm font-bold text-orange-500 mb-1">🚪 {{ form.location_type.label }}</p>
                         <p class="text-xs text-gray-400 mb-2">家の中でのお願いは、活動に慣れた学生さんが伺います。</p>
-                        <div class="text-lg text-gray-700 bg-gray-50 border-2 border-gray-200 rounded-xl p-3 w-full space-y-1">
+                        <div class="text-xl text-gray-700 w-full space-y-3">
                             {% for radio in form.location_type %}
-                                <label class="flex items-center gap-2">{{ radio.tag }} {{ radio.choice_label }}</label>
+                                <label class="choice-label flex items-center gap-3">{{ radio.tag }} {{ radio.choice_label }}</label>
                             {% endfor %}
                         </div>
                         <div class="text-red-500 text-xs mt-1">{{ form.location_type.errors }}</div>
@@ -181,6 +228,40 @@
             ↩️ もう一度話しなおす
         </a>
     </main>
+
+    <script>
+        // 「今日・明日・あさって」「午前・午後・夕方」を押すと、下の日にち・時間の欄に入る
+        (function () {
+            var dateInput = document.getElementById('{{ form.date.id_for_label }}');
+            var startInput = document.getElementById('{{ form.start_time.id_for_label }}');
+            var endInput = document.getElementById('{{ form.end_time.id_for_label }}');
+            var buttons = document.querySelectorAll('#quick-pick .quick-btn');
+            if (!dateInput || !startInput || !endInput) return;
+
+            function pad(n) { return (n < 10 ? '0' : '') + n; }
+            function select(group, btn) {
+                group.forEach(function (b) { b.classList.toggle('is-selected', b === btn); });
+            }
+            var dayButtons = Array.prototype.filter.call(buttons, function (b) { return b.dataset.days; });
+            var timeButtons = Array.prototype.filter.call(buttons, function (b) { return b.dataset.start; });
+
+            dayButtons.forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var d = new Date();
+                    d.setDate(d.getDate() + parseInt(btn.dataset.days, 10));
+                    dateInput.value = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+                    select(dayButtons, btn);
+                });
+            });
+            timeButtons.forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    startInput.value = btn.dataset.start;
+                    endInput.value = btn.dataset.end;
+                    select(timeButtons, btn);
+                });
+            });
+        })();
+    </script>
 
 </body>
 </html>
