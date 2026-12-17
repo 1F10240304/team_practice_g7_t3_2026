@@ -84,7 +84,13 @@
         <!-- ✅ 安全チェック（到着・終了） -->
         <section class="bg-white rounded-2xl p-5 shadow-sm border border-orange-100 w-full mb-6">
             <p class="text-sm text-gray-500 font-bold mb-3">✅ 安全チェック</p>
-            {% if not help_request.checked_in_at %}
+            {% if not help_request.checked_in_at and check_in_message %}
+                <!-- 開始の60分前より早いとき: 押せない理由を出す -->
+                <button type="button" disabled class="w-full bg-gray-200 text-gray-500 font-bold py-3 rounded-full text-lg cursor-not-allowed">
+                    📍 着きました
+                </button>
+                <p class="text-sm text-gray-600 mt-2">{{ check_in_message }}時間になったら、この画面を開き直してください。</p>
+            {% elif not help_request.checked_in_at %}
                 <form method="post" action="{% url 'check_in' help_request.pk %}">
                     {% csrf_token %}
                     <button type="submit" class="w-full bg-green-500 hover:bg-green-600 text-white font-bold py-3 rounded-full text-lg shadow">
@@ -131,9 +137,16 @@
         </a>
 
         <!-- 完了報告ボタン（次の画面へ） -->
+        {% if completion_message %}
+        <button type="button" disabled class="w-full bg-gray-200 text-gray-500 font-bold py-4 rounded-full text-lg cursor-not-allowed">
+            ✅ 作業完了・学びを記録する
+        </button>
+        <p class="text-sm text-gray-600 mt-2 text-center">{{ completion_message }}</p>
+        {% else %}
         <a href="{% url 'student_review' help_request.pk %}" class="w-full bg-orange-500 hover:bg-orange-600 text-white font-bold py-4 rounded-full text-lg shadow-lg transition-transform transform hover:scale-105 flex justify-center items-center gap-2">
             ✅ 作業完了・学びを記録する
         </a>
+        {% endif %}
 
         <!-- キャンセルやトラブル時のリンク -->
         <div class="mt-6">
@@ -150,6 +163,7 @@
             <p class="text-sm text-gray-600 mt-3 text-left bg-white rounded-xl p-4 border border-red-100">
                 身の危険や違和感があれば、作業の途中でもその場を離れてかまいません。<br>
                 落ち着いたら「作業完了・学びを記録する」から、安心チェックで「危険や強い違和感を感じた」を選んで運営に知らせてください（依頼した方には表示されません）。
+                {% if completion_message %}<br>{{ completion_message }}それまでに急いで知らせたいときは、上の「危険を感じたら」の連絡先を使ってください。{% endif %}
             </p>
         </details>
     </main>

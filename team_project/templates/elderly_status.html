@@ -18,7 +18,7 @@
 
     <!-- メインコンテンツ -->
     <main class="main-content">
-        <!-- お知らせ（「学生さんが来てから送れます」など） -->
+        <!-- お知らせ（まだ「ありがとう」を送れない理由など） -->
         {% for message in messages %}
             <p class="my-request-message">{{ message }}</p>
         {% endfor %}
@@ -77,7 +77,7 @@
                     <a href="{% url 'elderly_review' help_request.pk %}" class="btn-submit">終わったので、ありがとうを送る</a>
                 {% else %}
                     <!-- 学生が来る前に押すと依頼が終わってしまうので、時間になるまで出さない -->
-                    <p class="instruction-text">学生さんが来たら、ここから「ありがとう」を送れます。</p>
+                    <p class="instruction-text">{{ thank_message }}</p>
                 {% endif %}
                 <a href="{% url 'my_requests' %}" class="back-link">お願いした一覧を見る</a>
                 <a href="{% url 'elderly_home' %}" class="back-link">ホームに戻る</a>

@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -69,6 +71,49 @@ class HelpRequest(models.Model):
         return (self.checked_in_at is not None and self.checked_out_at is None
                 and self.end_at <= timezone.now())
 
+    # 到着の報告は、開始のこの時間前から受け付ける
+    CHECK_IN_OPENS_BEFORE = timedelta(minutes=60)
+
+    @property
+    def check_in_opens_at(self):
+        return self.start_at - self.CHECK_IN_OPENS_BEFORE
+
+    @property
+    def check_in_block(self):
+        """「着きました」を記録できない理由（記録できるなら None）
+
+        返す値: "status"（引き受け済みではない）/ "too_early"（開始の60分前より早い）
+        """
+        if self.status != self.Status.ACCEPTED or self.helper_id is None:
+            return "status"
+        if timezone.now() < self.check_in_opens_at:
+            return "too_early"
+        return None
+
+    @property
+    def completion_block(self):
+        """依頼を完了にできない理由（完了にできるなら None）
+
+        学生の完了報告・高齢者の評価・前のURL（complete_request）のすべてで、この条件を使う。
+        条件を変えるときは、保存するときに使う completable() も一緒に直す。
+        返す値: "status"（引き受け済みではない）/ "not_started"（開始の時刻の前）
+                / "not_checked_in"（到着の記録がない）
+        """
+        if self.status != self.Status.ACCEPTED or self.helper_id is None:
+            return "status"
+        if timezone.now() < self.start_at:
+            return "not_started"
+        if self.checked_in_at is None:
+            return "not_checked_in"
+        return None
+
+    @classmethod
+    def completable(cls):
+        """完了にできる依頼（completion_block が None になるものと同じ条件）"""
+        return cls.objects.filter(
+            status=cls.Status.ACCEPTED, helper__isnull=False,
+            start_at__lte=timezone.now(), checked_in_at__isnull=False)
+
     @property
     def can_cancel(self):
         """高齢者が取り消せるか（募集中か、引き受けた学生がまだ到着していないとき）"""
@@ -80,15 +125,12 @@ class HelpRequest(models.Model):
     def can_thank(self):
         """高齢者が「ありがとう」（評価）を送れるか。
 
-        学生が来る前に押して依頼が終わってしまわないように、
-        学生が「着きました」を押したあと、または開始の時間を過ぎてから送れる。
+        送ると依頼が完了になるので、完了にできるとき（学生が「着きました」を押していて、
+        開始の時刻を過ぎている）か、もう完了しているときだけ送れる。
         """
-        if self.helper_id is None:
-            return False
         if self.status == self.Status.DONE:
-            return True
-        return (self.status == self.Status.ACCEPTED
-                and (self.checked_in_at is not None or self.start_at <= timezone.now()))
+            return self.helper_id is not None
+        return self.completion_block is None
 
     @property
     def is_expired(self):

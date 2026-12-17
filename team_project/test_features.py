@@ -407,17 +407,22 @@ class ThankBeforeVisitTests(TestCase):
         self.url = reverse("elderly_review", args=[self.help_request.pk])
         self.client.force_login(self.senior)
 
+    def _start_now(self):
+        start = timezone.now() - timedelta(minutes=30)
+        HelpRequest.objects.filter(pk=self.help_request.pk).update(start_at=start, end_at=start + timedelta(hours=2))
+
     def test_来る前は評価画面を開けず待機画面に戻る(self):
         response = self.client.get(self.url, follow=True)
         self.assertRedirects(response, reverse("elderly_request_status", args=[self.help_request.pk]))
-        self.assertContains(response, "学生さんが来てから「ありがとう」を送れます")
+        self.assertContains(response, "になったら、ここから「ありがとう」を送れます")
 
     def test_来る前に送っても完了にならない(self):
         self.client.post(self.url, {"rating": "5"})
         self.help_request.refresh_from_db()
         self.assertEqual(self.help_request.status, HelpRequest.Status.ACCEPTED)
         self.assertFalse(Review.objects.exists())
-        # 当日、学生は「着きました」を押せる
+        # 当日、学生は「着きました」を押せる（到着の報告は開始の60分前から）
+        self._start_now()
         self.client.force_login(self.student)
         self.client.post(reverse("check_in", args=[self.help_request.pk]))
         self.help_request.refresh_from_db()
@@ -431,21 +436,24 @@ class ThankBeforeVisitTests(TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertNotContains(response, f'href="{self.url}"')
         self.assertContains(self.client.get(reverse("elderly_request_status", args=[self.help_request.pk])),
-                            "学生さんが来たら、ここから「ありがとう」を送れます")
+                            "になったら、ここから「ありがとう」を送れます")
 
-    def test_学生が着いたら送れる(self):
+    def test_開始の時刻を過ぎて学生が着いたら送れる(self):
+        self._start_now()
         HelpRequest.objects.filter(pk=self.help_request.pk).update(checked_in_at=timezone.now())
         self.assertContains(self.client.get(reverse("elderly_home")), f'href="{self.url}"')
         self.client.post(self.url, {"rating": "5"})
         self.help_request.refresh_from_db()
         self.assertEqual(self.help_request.status, HelpRequest.Status.DONE)
 
-    def test_開始の時間を過ぎたら送れる(self):
-        start = timezone.now() - timedelta(minutes=30)
-        HelpRequest.objects.filter(pk=self.help_request.pk).update(start_at=start, end_at=start + timedelta(hours=2))
-        self.assertContains(self.client.get(reverse("my_requests")), f'href="{self.url}"')
+    def test_開始の時間を過ぎても学生が着くまでは送れない(self):
+        # 前の仕様では送れたが、活動していない依頼が完了になるため、到着の記録を必要にした（B-01）
+        self._start_now()
+        self.assertNotContains(self.client.get(reverse("my_requests")), f'href="{self.url}"')
         self.client.post(self.url, {"rating": "4"})
-        self.assertEqual(Review.objects.get().rating, 4)
+        self.assertFalse(Review.objects.exists())
+        self.help_request.refresh_from_db()
+        self.assertEqual(self.help_request.status, HelpRequest.Status.ACCEPTED)
 
 
 class RequestDetailAccessTests(TestCase):

@@ -96,6 +96,39 @@ def block_message(reason):
     }.get(reason, "")
 
 
+def _time_text(moment):
+    """画面に出す日時（例: 6/3 09:00）"""
+    local = timezone.localtime(moment)
+    return f"{local.month}/{local.day} {local:%H:%M}"
+
+
+def check_in_message(help_request):
+    """「着きました」を記録できない理由を、学生に見せる文章にする（記録できるなら空）"""
+    return {
+        "status": "この依頼には、到着を記録できません。",
+        "too_early": f"「着きました」は、開始の60分前（{_time_text(help_request.check_in_opens_at)}）から押せます。",
+    }.get(help_request.check_in_block, "")
+
+
+def completion_message(help_request):
+    """完了報告を送れない理由を、学生に見せる文章にする（送れるなら空）"""
+    return {
+        "status": "この依頼は、完了報告を送れません。",
+        "not_started": f"完了報告は、開始の時刻（{_time_text(help_request.start_at)}）を過ぎてから送れます。",
+        "not_checked_in": "完了報告の前に、先に「着きました」を押してください。",
+    }.get(help_request.completion_block, "")
+
+
+def thank_message(help_request):
+    """「ありがとう」をまだ送れない理由を、高齢者に見せる文章にする（送れるなら空）"""
+    return {
+        "status": "このお願いには、「ありがとう」を送れません。",
+        "not_started": f"お願いの時間（{_time_text(help_request.start_at)}）になったら、ここから「ありがとう」を送れます。",
+        "not_checked_in": "学生さんが来たら、学生さんに「着きました」のボタンを押してもらってください。"
+                          "そのあと、ここから「ありがとう」を送れます。",
+    }.get(help_request.completion_block, "")
+
+
 def save_report(help_request, reporter, target, level, note=""):
     """違和感レポートを保存し、報告が重なった相手は自動で利用を制限する"""
     report, _ = SafetyReport.objects.update_or_create(

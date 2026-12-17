@@ -219,22 +219,43 @@ def complete_request(request, pk):
     help_request = get_object_or_404(
         HelpRequest, pk=pk, helper=request.user, status=HelpRequest.Status.ACCEPTED
     )
+    if help_request.completion_block:
+        return _completion_blocked(request, help_request)
     _saved_talk_theme(help_request)
-    _finish_request(help_request)
+    if not _finish_request(help_request):
+        return redirect("student_session_active", pk=pk)
     return redirect(_student_accepted_url())
 
 
+def _completion_blocked(request, help_request):
+    """まだ完了にできない理由を学生に伝えて、活動中の画面（到着のボタンがある）へ戻す"""
+    messages.info(request, safety.completion_message(help_request))
+    return redirect("student_session_active", pk=help_request.pk)
+
+
 def _finish_request(help_request):
-    """依頼を完了にする（学生の完了・高齢者の評価のどちらからも呼ぶ）
+    """依頼を完了にする（学生の完了・高齢者の評価のどちらからも呼ぶ）。完了になっていれば True
+
+    状態を「完了」に変えるのはここだけ。完了の条件（HelpRequest.completable）を満たす依頼だけを
+    更新するので、AIを待つあいだに取り消された依頼などは完了にならず、False を返す。
+    相手が先に完了にしていたときは、何も変えずに True を返す（評価やメモは保存できる）。
 
     トークテーマは、呼ぶ側が先に _saved_talk_theme() で作っておく。
     ここでAIを待つと、そのあいだデータベースがほかの人の操作を受け付けられなくなるため。
     """
     with transaction.atomic():
-        help_request.status = HelpRequest.Status.DONE
-        help_request.save(update_fields=["status"])
-        # 保存が確定してから、ご家族へ活動報告を送る
-        transaction.on_commit(lambda: safety.notify_family(help_request))
+        finished = HelpRequest.completable().filter(
+            pk=help_request.pk, helper=help_request.helper_id,
+        ).update(status=HelpRequest.Status.DONE)
+        if finished:
+            # 保存が確定してから、ご家族へ活動報告を送る
+            transaction.on_commit(lambda: safety.notify_family(help_request))
+        elif not HelpRequest.objects.filter(
+                pk=help_request.pk, helper=help_request.helper_id,
+                status=HelpRequest.Status.DONE).exists():
+            return False
+    help_request.status = HelpRequest.Status.DONE
+    return True
 
 
 def _role(user):
@@ -579,7 +600,7 @@ def elderly_review(request, pk):
 
     if review is None and not help_request.can_thank:
         # 学生が来る前に押すと依頼が終わってしまうので、まだ送れない
-        messages.info(request, "学生さんが来てから「ありがとう」を送れます。")
+        messages.info(request, safety.thank_message(help_request))
         return redirect("elderly_request_status", pk=help_request.pk)
 
     form = None
@@ -593,9 +614,12 @@ def elderly_review(request, pk):
                 _saved_talk_theme(help_request)
             try:
                 with transaction.atomic():
+                    if (help_request.status == HelpRequest.Status.ACCEPTED
+                            and not _finish_request(help_request)):
+                        # 送るあいだに取り消されたなど。評価は保存しない
+                        messages.info(request, "お願いの状態が変わったため、送れませんでした。もう一度ようすを見てください。")
+                        return redirect("my_requests")
                     review.save()
-                    if help_request.status == HelpRequest.Status.ACCEPTED:
-                        _finish_request(help_request)
             except IntegrityError:
                 pass  # ボタンを2回押したときなど、すでに評価が保存されている
             # 送ったあとは同じ画面を開き直して「送信しました」を出す（再読み込みで二重に送らない）
@@ -845,6 +869,7 @@ def elderly_request_status(request, pk):
         "help_request": help_request,
         "helper_profile": helper_profile,
         "helper_stats": helper_stats,
+        "thank_message": safety.thank_message(help_request),
         "live": _live(request, "senior"),
     })
 
@@ -1002,6 +1027,9 @@ def student_session_active(request, pk):
         # 初めて開いたときにAIで作って保存し、次からは保存したものを見せる
         "talk_theme": _saved_talk_theme(help_request),
         "safety_rules": safety.SAFETY_RULES,
+        # まだ押せないときの理由（押せるなら空）
+        "check_in_message": safety.check_in_message(help_request),
+        "completion_message": safety.completion_message(help_request),
     })
 
 
@@ -1015,8 +1043,12 @@ def _helper_request(request, pk):
 @login_required
 @_handle_stale
 def check_in(request, pk):
-    """安全チェック: 依頼先に着いたことを記録する"""
+    """安全チェック: 依頼先に着いたことを記録する（開始の60分前から）"""
     help_request = _helper_request(request, pk)
+    if help_request.check_in_block:
+        messages.info(request, safety.check_in_message(help_request))
+        return redirect("student_session_active", pk=pk)
+    # 二度押しても、最初の到着時刻を残す
     # 同時に取り消されたときは、記録しない（開き直した画面で取り消しを知らせる）
     HelpRequest.objects.filter(
         pk=help_request.pk, helper=request.user, status=HelpRequest.Status.ACCEPTED,
@@ -1137,6 +1169,8 @@ def student_review(request, pk):
         HelpRequest, pk=pk, helper=request.user,
         status__in=[HelpRequest.Status.ACCEPTED, HelpRequest.Status.DONE],
     )
+    if help_request.status == HelpRequest.Status.ACCEPTED and help_request.completion_block:
+        return _completion_blocked(request, help_request)
     form = LearningMemoForm(request.POST or None, instance=help_request)
     # 非公開の安心チェック（前に送っていれば、その内容を書き直せる）
     report = SafetyReport.objects.filter(help_request=help_request, reporter=request.user).first()
@@ -1145,7 +1179,12 @@ def student_review(request, pk):
         if help_request.status == HelpRequest.Status.ACCEPTED:
             _saved_talk_theme(help_request)
         with transaction.atomic():
-            form.save()
+            if (help_request.status == HelpRequest.Status.ACCEPTED
+                    and not _finish_request(help_request)):
+                # 送るあいだに取り消されたなど。メモや安心チェックは保存しない（理由は移った先で伝える）
+                return redirect("student_session_active", pk=pk)
+            # メモだけを保存する（ほかの項目を、読み込んだときの古い値で上書きしない）
+            help_request.save(update_fields=["learning_memo"])
             if help_request.checked_in_at and not help_request.checked_out_at:
                 # 「無事に終わりました」を押し忘れていても、報告した時刻で終了にする
                 help_request.checked_out_at = timezone.now()
@@ -1154,8 +1193,6 @@ def student_review(request, pk):
                 safety.save_report(help_request, request.user, help_request.requester,
                                    safety_form.cleaned_data["level"],
                                    safety_form.cleaned_data["note"])
-            if help_request.status == HelpRequest.Status.ACCEPTED:
-                _finish_request(help_request)
         return redirect("student_home")
 
     return render(request, 'student_review.html', {
