@@ -2,10 +2,14 @@
 
 時刻の模擬と準備データは test_completion.py と同じものを使う。
 """
+from unittest import mock
+
 from django.contrib.admin.models import LogEntry
 from django.contrib.auth import get_user_model
 from django.core import mail
+from django.db import connection
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -266,12 +270,12 @@ class DuplicateReportTests(SafetyReportTestBase):
         self._report()
         self.assertTrue(self._restricted())
 
-    def test_完了報告で問題なしに変えても前の報告が運営に残る(self):
+    def test_書き直しても前の報告が運営に残る(self):
+        # 完了報告では危険の報告を変えられなくなったので、専用の画面で書き直す
         self._report(minutes=-10)
-        self._check_in()
-        self._post(self.student, "student_review", REPORT, minutes=60)
+        self._report(data={"level": "caution", "note": "書き直し"}, minutes=60)
         report = SafetyReport.objects.get()
-        self.assertEqual(report.level, "safe")
+        self.assertEqual((report.level, report.note), ("caution", "書き直し"))
         self.assertEqual(report.created_at, START + timezone.timedelta(minutes=60))
         self.assertEqual(len(self._history()), 1)
         self.assertIn("危険や強い違和感を感じた", self._history()[0])
@@ -336,3 +340,125 @@ class ReportLinkTests(SafetyReportTestBase):
         self.assertContains(response, "6/3 10:00 に送りました")
         self.assertContains(response, "<details")
         self.assertNotContains(response, "<details open")
+
+
+class KeepConcernTests(SafetyReportTestBase):
+    """完了報告・学びメモの書き直しで、「配慮が必要・危険」の報告が変わらない"""
+
+    def setUp(self):
+        super().setUp()
+        self.review_url = reverse("student_review", args=[self.activity.pk])
+        self._check_in()
+
+    def _review(self, minutes=60, **data):
+        return self._post(self.student, "student_review", {"learning_memo": "学びました", **data}, minutes=minutes)
+
+    def assertConcernKept(self, level="unsafe", note=NOTE, sent_at=START, history=0):
+        report = SafetyReport.objects.get(help_request=self.activity)
+        self.assertEqual((report.level, report.note, report.created_at), (level, note, sent_at))
+        self.assertEqual(LogEntry.objects.count(), history)
+        # 次の学生への警告と、自動制限に数える報告も残っている
+        self.assertContains(self._get(self.other, "student_request_detail", self.indoor.pk, minutes=90),
+                            "「配慮が必要」という報告があります")
+        safety.save_report(self.indoor, self.other, self.senior, "caution", "b")
+        self.assertTrue(self._restricted())
+
+    def assertDone(self, memo="学びました"):
+        self.activity.refresh_from_db()
+        self.assertEqual((self.activity.status, self.activity.learning_memo), (Status.DONE, memo))
+
+    def test_報告済みなら安心チェックの代わりに報告済みと表示する(self):
+        self._report()
+        response = self._get(self.student, "student_review", self.activity.pk, minutes=30)
+        self.assertContains(response, "運営に報告済み（6/3 10:00）")
+        self.assertContains(response, f'href="{self.url}"')
+        self.assertNotContains(response, 'name="level"')
+        self.assertNotContains(response, NOTE)
+
+    def test_問題なしの報告と報告がないときは今までどおり選べる(self):
+        self.assertContains(self._get(self.student, "student_review", self.activity.pk), 'name="level"')
+        self._review(level="safe")
+        self.assertContains(self._get(self.student, "student_review", self.activity.pk, hours=2), 'name="level"')
+
+    def test_報告済みの画面から完了でき相互評価もできる(self):
+        self._report()
+        self._review()
+        self.assertDone()
+        self.assertEqual(len(mail.outbox), 1)
+        self._review(minutes=70, learning_memo="書き直したメモ")
+        self.assertDone("書き直したメモ")
+        self._post(self.senior, "elderly_review", {"rating": "5"}, hours=2)
+        self._post(self.student, "student_thanks", {"rating": "4"}, hours=2)
+        self.assertEqual(self.activity.reviews.count(), 2)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertConcernKept()
+
+    def test_直接POSTしても報告は変わらず理由が出る(self):
+        for level in ["unsafe", "caution"]:
+            for data in [{"level": "safe"}, {"level": "safe", "note": "x"}, {"level": "caution", "note": "別の内容"},
+                         {"level": "bad"}, {"level": ""}]:
+                with self.subTest(level=level, data=data):
+                    SafetyReport.objects.all().delete()
+                    SeniorProfile.objects.update(is_restricted=False)
+                    self._report(data={"level": level, "note": NOTE})
+                    response = self._review(**data)
+                    self.assertContains(response, "先に運営へ送った報告のままにしました")
+                    self.assertDone()
+                    self.assertConcernKept(level=level)
+
+    def test_完了したあとの古い書き直し画面から送っても報告は残る(self):
+        # 「問題なし」で完了 → 書き直しの画面を開く → 別のタブで危険を報告 → 古い画面でメモを送る
+        self._review(minutes=10, level="safe")
+        self._report(minutes=30)
+        self._review(minutes=40, learning_memo="メモだけ直した", level="safe", note="")
+        self.assertDone("メモだけ直した")
+        self.assertConcernKept(sent_at=START + timezone.timedelta(minutes=30), history=1)
+
+    def test_確認してから保存するまでに報告が送られても残る(self):
+        # 報告がないことを確かめたあと（トークテーマを作るあいだ）に、別のタブから危険が送られる
+        def report_then_theme(help_request):
+            safety.save_report(help_request, self.student, self.senior, "unsafe", NOTE)
+
+        with mock.patch.object(views, "_saved_talk_theme", side_effect=report_then_theme):
+            response = self._review(minutes=0, level="safe")
+        self.assertContains(response, "先に運営へ送った報告のままにしました")
+        self.assertDone()
+        self.assertConcernKept()
+
+    def test_完了報告の安心チェックでも危険を報告できる(self):
+        response = self._review(minutes=0, level="unsafe", note=NOTE)
+        self.assertNotContains(response, "報告のままにしました")
+        self.assertDone()
+        self.assertConcernKept()
+
+    def test_完了報告の問題なしから配慮が必要には変えられる(self):
+        self._review(minutes=0, level="safe")
+        self._review(minutes=30, level="caution", note="あとで気づいた")
+        self.assertConcernKept("caution", "あとで気づいた", START + timezone.timedelta(minutes=30), history=1)
+
+    def test_専用の画面からは書き直せる(self):
+        self._report()
+        self._review()
+        self._report(data={"level": "caution", "note": "書き直し"}, minutes=70)
+        self.assertConcernKept("caution", "書き直し", START + timezone.timedelta(minutes=70), history=1)
+
+
+class ReportLockTests(SafetyReportTestBase):
+    """同じ人についての報告は、読む前に順番待ちにする（同時に送られても人数と履歴がずれない）"""
+
+    def test_報告を読む前に相手のプロフィールをロックする(self):
+        for keep in [False, True]:
+            with self.subTest(keep_concern=keep), CaptureQueriesContext(connection) as queries:
+                safety.save_report(self.activity, self.student, self.senior, "unsafe", NOTE, keep_concern=keep)
+            sql = [q["sql"] for q in queries if "SAVEPOINT" not in q["sql"]]
+            self.assertTrue(sql[0].startswith('UPDATE "team_project_seniorprofile"'), sql[0])
+            self.assertIn("is_restricted", sql[0])
+            first_read = next(i for i, q in enumerate(sql) if '"team_project_safetyreport"' in q)
+            self.assertGreater(first_read, 0)
+
+    def test_順番待ちのための更新では制限の状態を変えない(self):
+        for restricted in [True, False]:
+            with self.subTest(restricted=restricted):
+                SeniorProfile.objects.update(is_restricted=restricted)
+                safety.save_report(self.activity, self.student, self.senior, "safe")
+                self.assertEqual(self._restricted(), restricted)

@@ -4,7 +4,7 @@ from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.core.mail import send_mail
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, F
 from django.utils import timezone
 
 from .models import Cancellation, HelpRequest, SafetyReport, SeniorProfile, StudentProfile
@@ -144,21 +144,30 @@ def can_report(user, help_request):
             or Cancellation.objects.filter(student=user, help_request=help_request).exists())
 
 
-def save_report(help_request, reporter, target, level, note=""):
+def is_concern(report):
+    """「配慮が必要・危険」の報告か（報告がない・「問題なし」なら False）"""
+    return report is not None and report.level != SafetyReport.Level.SAFE
+
+
+def save_report(help_request, reporter, target, level, note="", keep_concern=False):
     """違和感レポートを保存し、報告が重なった相手は自動で利用を制限する
 
     1つの依頼につき、1人1件。送り直すと新しい内容になり、前の内容は管理画面の「履歴」に残る。
+    keep_concern=True（完了報告から呼ぶとき）は、すでにある「配慮が必要・危険」の報告を変えない。
+    古い画面から「問題なし」が送られて、危険の報告が消えるのを防ぐため。
     制限を調べるのは、新しく「配慮が必要・危険」になったときだけ。運営が制限を解除したあとに、
     同じ報告を書き直しただけで、また制限されないようにするため。
     """
     with transaction.atomic():
-        # 先に書き込んで順番待ちにする（読んでから書くと、二度押しのときSQLiteがエラーになるため）
-        SafetyReport.objects.filter(help_request=help_request, reporter=reporter).update(reporter=reporter)
+        # 報告を読む前に順番待ちにする。このあとの「読む → 保存 → 人数を数える」に、ほかの報告は割り込めない
+        _lock_target(target)
         report, created = SafetyReport.objects.get_or_create(
             help_request=help_request, reporter=reporter,
             defaults={"target": target, "level": level, "note": note},
         )
-        was_concern = not created and report.level != SafetyReport.Level.SAFE
+        was_concern = not created and is_concern(report)
+        if was_concern and keep_concern:
+            return report
         if not created and (report.level, report.note) != (level, note):
             _keep_history(report)
             report.target, report.level, report.note = target, level, note
@@ -167,6 +176,17 @@ def save_report(help_request, reporter, target, level, note=""):
         if level != SafetyReport.Level.SAFE and not was_concern:
             _restrict_if_needed(target)
     return report
+
+
+def _lock_target(target):
+    """同じ人についての報告を1つずつ処理するために、その人のプロフィールの行をロックする
+
+    値を変えない UPDATE を使う。PostgreSQL ではその行が、SQLite ではデータベース全体の書き込みが、
+    トランザクションの終わりまで順番待ちになる（select_for_update は SQLite では何もしない）。
+    必ずトランザクションの中で、報告を読む前に呼ぶ。
+    """
+    for model in (SeniorProfile, StudentProfile):
+        model.objects.filter(user=target).update(is_restricted=F("is_restricted"))
 
 
 def _keep_history(report):

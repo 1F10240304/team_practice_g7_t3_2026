@@ -58,6 +58,14 @@
                         <span class="text-green-600 text-xl">🛡️</span>
                         <span class="text-gray-700 font-bold">安心チェック（非公開）</span>
                     </div>
+                    {% if report %}
+                    <!-- 危険・配慮の報告は、ここでは変えられない（書き直しは専用の画面だけ） -->
+                    <p class="text-gray-700 font-bold">✅ 運営に報告済み（{{ report.created_at|date:"n/j H:i" }}）</p>
+                    <p class="text-sm text-gray-600 mt-1">
+                        この記録を保存しても、報告は変わりません。
+                        <a href="{% url 'safety_report' help_request.pk %}" class="text-red-700 underline">報告を見る・書き直す</a>
+                    </p>
+                    {% else %}
                     <p class="text-xs text-gray-400 mb-4">
                         ※運営と、次に行く学生の安全のために使います。依頼した方には表示されません。
                     </p>
@@ -76,6 +84,7 @@
                     {% for error in safety_form.note.errors %}
                         <p class="text-red-600 font-bold text-sm mt-2">{{ error }}</p>
                     {% endfor %}
+                    {% endif %}
                 </div>
 
                 <button type="submit" class="w-full bg-orange-500 hover:bg-orange-600 text-white font-bold py-4 rounded-full text-lg shadow-lg transition-transform transform hover:scale-105 mt-6">
