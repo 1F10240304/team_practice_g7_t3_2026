@@ -65,6 +65,13 @@
             </button>
         </form>
 
+        {% if help_request.requester_id %}
+        <!-- 危険や違和感が理由のとき（キャンセルしたあとでも送れる） -->
+        <div class="w-full mt-6">
+            {% include "_safety_report_link.html" %}
+        </div>
+        {% endif %}
+
         <div class="mt-6">
             <a href="{% url 'student_session_active' help_request.pk %}" class="text-gray-400 hover:text-gray-600 underline font-medium transition">
                 やめて戻る

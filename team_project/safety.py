@@ -1,10 +1,13 @@
 """安心・安全のしくみ（安心ルール・講習クイズ・引き受けの条件・違和感レポート・家族への報告）"""
 from django.conf import settings
+from django.contrib.admin.models import CHANGE, LogEntry
+from django.contrib.contenttypes.models import ContentType
 from django.core.mail import send_mail
+from django.db import transaction
 from django.db.models import Count
 from django.utils import timezone
 
-from .models import HelpRequest, SafetyReport, SeniorProfile, StudentProfile
+from .models import Cancellation, HelpRequest, SafetyReport, SeniorProfile, StudentProfile
 
 # 活動中の画面と講習ページに出す「安心ルール」
 SAFETY_RULES = [
@@ -129,14 +132,51 @@ def thank_message(help_request):
     }.get(help_request.completion_block, "")
 
 
+def can_report(user, help_request):
+    """学生が、この依頼について違和感レポートを送れるか（依頼の進み具合は関係ない）
+
+    送れるのは、今の担当の学生（完了・取り消しのあとも helper に残る）と、
+    引き受けたあと自分でキャンセルした学生（Cancellation に記録がある）だけ。
+    """
+    if help_request.requester_id is None:
+        return False
+    return (help_request.helper_id == user.pk
+            or Cancellation.objects.filter(student=user, help_request=help_request).exists())
+
+
 def save_report(help_request, reporter, target, level, note=""):
-    """違和感レポートを保存し、報告が重なった相手は自動で利用を制限する"""
-    report, _ = SafetyReport.objects.update_or_create(
-        help_request=help_request, reporter=reporter,
-        defaults={"target": target, "level": level, "note": note},
-    )
-    _restrict_if_needed(target)
+    """違和感レポートを保存し、報告が重なった相手は自動で利用を制限する
+
+    1つの依頼につき、1人1件。送り直すと新しい内容になり、前の内容は管理画面の「履歴」に残る。
+    制限を調べるのは、新しく「配慮が必要・危険」になったときだけ。運営が制限を解除したあとに、
+    同じ報告を書き直しただけで、また制限されないようにするため。
+    """
+    with transaction.atomic():
+        # 先に書き込んで順番待ちにする（読んでから書くと、二度押しのときSQLiteがエラーになるため）
+        SafetyReport.objects.filter(help_request=help_request, reporter=reporter).update(reporter=reporter)
+        report, created = SafetyReport.objects.get_or_create(
+            help_request=help_request, reporter=reporter,
+            defaults={"target": target, "level": level, "note": note},
+        )
+        was_concern = not created and report.level != SafetyReport.Level.SAFE
+        if not created and (report.level, report.note) != (level, note):
+            _keep_history(report)
+            report.target, report.level, report.note = target, level, note
+            report.created_at = timezone.now()  # 一覧で、新しい報告として上に出す
+            report.save()
+        if level != SafetyReport.Level.SAFE and not was_concern:
+            _restrict_if_needed(target)
     return report
+
+
+def _keep_history(report):
+    """書き直す前の報告を、管理画面の「履歴」に残す（運営だけが見られる）"""
+    LogEntry.objects.create(
+        user_id=report.reporter_id, action_flag=CHANGE, object_id=str(report.pk),
+        content_type=ContentType.objects.get_for_model(SafetyReport), object_repr=str(report)[:200],
+        change_message=f"書き直す前の報告（{_time_text(report.created_at)}）: "
+                       f"{report.get_level_display()} / {report.note}",
+    )
 
 
 def _restrict_if_needed(target):

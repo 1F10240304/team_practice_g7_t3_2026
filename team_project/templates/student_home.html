@@ -40,7 +40,7 @@
     {% endif %}
 
     {% for r in canceled_requests %}
-      <p class="home-message">「{{ r.title }}」（{{ r.start_at|date:"n/j（D） H:i" }}）は、依頼した方の都合で取り消されました。行かなくて大丈夫です。キャンセル率には数えません。</p>
+      <p class="home-message">「{{ r.title }}」（{{ r.start_at|date:"n/j（D） H:i" }}）は、依頼した方の都合で取り消されました。行かなくて大丈夫です。キャンセル率には数えません。{% if r.requester_id %}<a href="{% url 'safety_report' r.pk %}">気になることがあったときは、運営に知らせる</a>{% endif %}</p>
     {% endfor %}
 
     {% if tab == "accepted" %}
@@ -80,6 +80,7 @@
             {% else %}
               <a href="{% url 'student_thanks' r.pk %}" class="card-btn card-btn-secondary">高齢者に評価を送る</a>
             {% endif %}
+            <a href="{% url 'safety_report' r.pk %}" class="card-link">危険や違和感を運営に知らせる</a>
           {% endif %}
         </div>
       {% empty %}

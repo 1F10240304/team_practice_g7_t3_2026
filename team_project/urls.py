@@ -27,6 +27,7 @@ urlpatterns = [
     path("requests/<int:pk>/check-out/", views.check_out, name="check_out"),
     path("requests/<int:pk>/complete/", views.complete_request, name="complete_request"),
     path("requests/<int:pk>/report/", views.student_review, name="student_review"),
+    path("requests/<int:pk>/safety-report/", views.safety_report, name="safety_report"),  # いつでも送れる
     path("requests/<int:pk>/thanks/", views.student_thanks, name="student_thanks"),
     path("requests/<int:pk>/release/", views.student_release_request, name="student_release_request"),
 

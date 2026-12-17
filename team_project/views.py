@@ -17,10 +17,11 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils import timezone
+from django.utils.html import format_html
 from django.views.decorators.http import require_POST
 
-from .forms import (HelpRequestForm, LearningMemoForm, ReviewForm, SafetyReportForm, SeniorProfileForm,
-                    SeniorSignupForm, StudentIdCardForm, StudentIdRejectForm, StudentProfileForm,
+from .forms import (HelpRequestForm, IncidentReportForm, LearningMemoForm, ReviewForm, SafetyReportForm,
+                    SeniorProfileForm, SeniorSignupForm, StudentIdCardForm, StudentIdRejectForm, StudentProfileForm,
                     StudentSignupForm)
 from . import ai, geo, safety
 from .models import (Cancellation, ChatMessage, HelpRequest, Review, SafetyReport, SeniorProfile,
@@ -993,6 +994,7 @@ def student_request_detail(request, pk):
                        else _talk_theme_text(help_request, use_ai=False)),
         "is_open": is_open,
         "is_mine": is_mine,
+        "can_report": safety.can_report(request.user, help_request),
         "can_accept": is_open and block is None,
         "block": block,
         "block_message": safety.block_message(block),
@@ -1106,7 +1108,10 @@ def student_release_request(request, pk):
                     is_last_minute=last_minute,
                     is_unavoidable=request.POST.get("unavoidable") == "on")
         if released:
-            messages.info(request, "引き受けをキャンセルしました。依頼は募集中に戻りました。")
+            messages.info(request, format_html(
+                '引き受けをキャンセルしました。依頼は募集中に戻りました。'
+                '気になることがあったときは、<a href="{}">運営に知らせる</a>ことができます。',
+                reverse("safety_report", args=[pk])))
         else:
             messages.info(request, "この依頼は、すでにキャンセル済みか、完了しています。")
         return redirect("student_home")
@@ -1115,6 +1120,42 @@ def student_release_request(request, pk):
         "help_request": help_request,
         "is_last_minute": last_minute,
         "stats": _student_stats(request.user),
+    })
+
+
+@login_required
+def safety_report(request, pk):
+    """違和感レポート: 危険や違和感を、運営だけに知らせる（活動の完了とは別に、いつでも送れる）
+
+    依頼の状態は変えない。報告者はログインした学生、相手は依頼した方に決まっていて、
+    リクエストからは指定できない。
+    """
+    if response := _student_only(request):
+        return response
+
+    help_request = get_object_or_404(HelpRequest, pk=pk)
+    if not safety.can_report(request.user, help_request):
+        raise Http404
+
+    report = SafetyReport.objects.filter(help_request=help_request, reporter=request.user).first()
+    sent_at = report.created_at if report else None
+    form = IncidentReportForm(request.POST or None, instance=report)
+    if request.method == "POST" and form.is_valid():
+        safety.save_report(help_request, request.user, help_request.requester,
+                           form.cleaned_data["level"], form.cleaned_data["note"])
+        messages.success(request, "運営に送りました。依頼した方には表示されません。")
+        return redirect("safety_report", pk=pk)
+
+    is_active = (help_request.helper_id == request.user.pk
+                 and help_request.status == HelpRequest.Status.ACCEPTED)
+    return render(request, "student_safety_report.html", {
+        "help_request": help_request,
+        "form": form,
+        "sent_at": sent_at,
+        "is_active": is_active,
+        "support_contact": settings.SUPPORT_CONTACT,
+        "back_url": (reverse("student_session_active", args=[pk]) if is_active
+                     else _student_accepted_url()),
     })
 
 

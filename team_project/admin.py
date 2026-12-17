@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html
+from django.utils.text import Truncator
 
 from .models import ChatMessage, HelpRequest, Review, SafetyReport, SeniorProfile, StudentProfile
 
@@ -75,10 +76,17 @@ class SeniorProfileAdmin(admin.ModelAdmin):
 @admin.register(SafetyReport)
 class SafetyReportAdmin(admin.ModelAdmin):
     """非公開の安心チェック（運営だけが見る）"""
-    list_display = ["help_request", "reporter", "target", "level", "created_at"]
+    # 活動の前やキャンセルのあとにも届くので、依頼の今の状態も並べる
+    list_display = ["help_request__title", "help_request__status", "reporter", "target", "level",
+                    "short_note", "created_at"]
     list_filter = ["level"]
+    list_select_related = ["help_request", "reporter", "target"]
     search_fields = ["note", "help_request__title"]
     ordering = ["-created_at"]
+
+    @admin.display(description="気になったこと")
+    def short_note(self, obj):
+        return Truncator(obj.note).chars(40)
 
 
 @admin.register(Review)

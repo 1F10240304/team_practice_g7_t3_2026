@@ -1,0 +1,92 @@
+{% load static %}
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>運営に知らせる | ここにいるよ</title>
+    <!-- Tailwind CSSの読み込み -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="{% static 'css/style.css' %}">
+</head>
+<body class="bg-orange-50 text-gray-800 font-sans antialiased min-h-screen flex flex-col">
+
+    <!-- ヘッダー -->
+    <header class="bg-white shadow-sm py-4 px-6 text-center border-b border-orange-100">
+        <h1 class="text-xl font-bold text-orange-500 tracking-wider">ここにいるよ</h1>
+    </header>
+
+    <!-- メインコンテンツ -->
+    <main class="flex-grow flex flex-col items-center p-6 w-full max-w-md mx-auto">
+        <h2 class="text-2xl font-bold mb-4 text-gray-700 w-full text-left">🛡️ 運営に知らせる</h2>
+
+        {% for message in messages %}
+            <p class="w-full bg-green-50 border border-green-200 text-green-800 font-bold rounded-xl p-3 mb-4 text-sm">{{ message }}</p>
+        {% endfor %}
+
+        <!-- 🚨 緊急のときは、報告より先に連絡する -->
+        <div class="w-full rounded-xl border-2 border-red-200 bg-red-50 p-4 mb-4 text-sm text-red-800">
+            <p class="font-bold">🚨 いま危険があるときは、先にその場を離れて連絡してください</p>
+            <p class="mt-1">緊急のとき：<strong>110番</strong>（警察）・<strong>119番</strong>（救急）</p>
+            {% if support_contact %}
+                <p class="mt-1">運営への連絡：{{ support_contact }}</p>
+            {% endif %}
+            <p class="mt-2">この報告は、運営があとで確認します。すぐに対応できるとはかぎりません。</p>
+        </div>
+
+        <!-- どの依頼についてか -->
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-orange-100 w-full mb-4">
+            <p class="text-sm text-gray-500 font-bold">{{ help_request.start_at|date:"n/j（D） H:i" }}</p>
+            <p class="text-lg font-bold text-gray-800">{{ help_request.title }}</p>
+        </div>
+
+        <ul class="w-full text-sm text-gray-600 mb-6 space-y-1 list-disc pl-5">
+            <li>報告したことも内容も、依頼した方には表示されません。</li>
+            <li>次に引き受ける学生には、「配慮が必要」という報告があることだけが伝わります。</li>
+            <li>報告しても、依頼は完了にもキャンセルにもなりません。{% if is_active %}行くのをやめるときは、<a href="{% url 'student_release_request' help_request.pk %}" class="text-orange-600 underline">引き受けをキャンセル</a>してください。{% endif %}</li>
+        </ul>
+
+        {% if sent_at %}
+        <!-- 送信済み: 近くの人に見えないように、内容は閉じておく -->
+        <p class="w-full font-bold text-gray-700 mb-3">✅ {{ sent_at|date:"n/j H:i" }} に送りました</p>
+        <details class="w-full mb-6"{% if form.errors %} open{% endif %}>
+            <summary class="text-orange-600 underline font-medium cursor-pointer mb-3">内容を見る・書き直す</summary>
+        {% endif %}
+
+        <form action="{% url 'safety_report' help_request.pk %}" method="POST" class="bg-white rounded-3xl p-6 shadow-md border-2 border-orange-100 w-full mb-6">
+            {% csrf_token %}
+            <p class="text-gray-700 font-bold mb-2">どのくらい気になりましたか？</p>
+            {% for radio in form.level %}
+                <label class="flex items-center gap-2 py-1 text-gray-700">
+                    {{ radio.tag }} {{ radio.choice_label }}
+                </label>
+            {% endfor %}
+            {% for error in form.level.errors %}
+                <p class="text-red-600 font-bold text-sm mt-2">{{ error }}</p>
+            {% endfor %}
+
+            <label for="{{ form.note.id_for_label }}" class="block text-gray-700 font-bold mt-5 mb-2">どんなことがありましたか？</label>
+            <textarea name="{{ form.note.html_name }}" id="{{ form.note.id_for_label }}" rows="5"
+                class="w-full border-2 border-orange-100 rounded-xl p-3 focus:outline-none focus:border-orange-400 text-gray-700"
+                placeholder="例：チャットで、依頼にない作業やお金のことを頼まれました。">{{ form.note.value|default_if_none:"" }}</textarea>
+            {% for error in form.note.errors %}
+                <p class="text-red-600 font-bold text-sm mt-2">{{ error }}</p>
+            {% endfor %}
+
+            <button type="submit" class="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-4 rounded-full text-lg shadow-lg transition mt-6">
+                運営に送る
+            </button>
+        </form>
+
+        {% if sent_at %}
+        </details>
+        {% endif %}
+
+        <a href="{{ back_url }}" class="text-gray-500 hover:text-gray-700 underline font-medium transition">
+            {% if is_active %}活動の画面に戻る{% else %}引き受けた依頼に戻る{% endif %}
+        </a>
+    </main>
+
+</body>
+</html>

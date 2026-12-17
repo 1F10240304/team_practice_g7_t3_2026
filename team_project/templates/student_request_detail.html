@@ -52,7 +52,7 @@
 
                 {% if caution_count %}
                     <div class="bg-yellow-50 p-4 rounded-2xl border border-yellow-200">
-                        <p class="text-yellow-800 font-bold text-sm">⚠️ 前に伺った学生から「配慮が必要」という報告があります</p>
+                        <p class="text-yellow-800 font-bold text-sm">⚠️ 前に引き受けた学生から「配慮が必要」という報告があります</p>
                         <p class="text-yellow-700 text-xs mt-1">安心ルールを守り、気になることがあればすぐに中断してください。</p>
                     </div>
                 {% endif %}
@@ -104,6 +104,13 @@
         <p class="w-full text-center text-gray-500 font-bold py-4">この依頼は完了しています</p>
         {% else %}
         <p class="w-full text-center text-gray-500 font-bold py-4">この依頼はすでに引き受けられています</p>
+        {% endif %}
+
+        {% if can_report %}
+        <!-- 引き受けた（引き受けていた）学生だけに出す -->
+        <div class="w-full mt-4">
+            {% include "_safety_report_link.html" %}
+        </div>
         {% endif %}
 
         <!-- 戻るリンク -->
