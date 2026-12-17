@@ -1213,10 +1213,12 @@ def student_review(request, pk):
     if help_request.status == HelpRequest.Status.ACCEPTED and help_request.completion_block:
         return _completion_blocked(request, help_request)
     form = LearningMemoForm(request.POST or None, instance=help_request)
-    # 非公開の安心チェック（前に送っていれば、その内容を書き直せる）
+    # 非公開の安心チェック。「配慮が必要・危険」を報告済みなら、ここでは変えられない（専用の画面で書き直す）
     report = SafetyReport.objects.filter(help_request=help_request, reporter=request.user).first()
-    safety_form = SafetyReportForm(request.POST or None, instance=report)
-    if request.method == "POST" and form.is_valid() and safety_form.is_valid():
+    reported = safety.is_concern(report)
+    safety_form = None if reported else SafetyReportForm(request.POST or None, instance=report)
+    if request.method == "POST" and form.is_valid() and (reported or safety_form.is_valid()):
+        kept = reported
         if help_request.status == HelpRequest.Status.ACCEPTED:
             _saved_talk_theme(help_request)
         with transaction.atomic():
@@ -1230,16 +1232,23 @@ def student_review(request, pk):
                 # 「無事に終わりました」を押し忘れていても、報告した時刻で終了にする
                 help_request.checked_out_at = timezone.now()
                 help_request.save(update_fields=["checked_out_at"])
-            if help_request.requester_id:
-                safety.save_report(help_request, request.user, help_request.requester,
-                                   safety_form.cleaned_data["level"],
-                                   safety_form.cleaned_data["note"])
+            if help_request.requester_id and not reported:
+                # 画面を開いたあとに危険の報告が送られていたら、そちらを残す（keep_concern）
+                level, note = safety_form.cleaned_data["level"], safety_form.cleaned_data["note"]
+                saved = safety.save_report(help_request, request.user, help_request.requester,
+                                           level, note, keep_concern=True)
+                kept = (saved.level, saved.note) != (level, note)
+        if kept and "level" in request.POST:
+            # 古い画面から安心チェックも送られてきたとき
+            messages.info(request, "安心チェックは、先に運営へ送った報告のままにしました。"
+                                   "変えるときは「危険や違和感を運営に知らせる」から書き直してください。")
         return redirect("student_home")
 
     return render(request, 'student_review.html', {
         "help_request": help_request,
         "form": form,
         "safety_form": safety_form,
+        "report": report if reported else None,
     })
 
 
