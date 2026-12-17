@@ -53,7 +53,11 @@
           {# 次にやることは「活動を始める」の1つだけ目立たせる #}
           <a href="{% url 'student_session_active' r.pk %}" class="card-btn card-btn-primary">▶ 活動を始める</a>
           <a href="{% url 'chat' r.pk %}" class="card-btn card-btn-secondary">💬 メッセージ</a>
+          {% if r.completion_block %}
+          <p class="request-meta">📝 完了報告は、開始の時刻を過ぎて「着きました」を押したあとに送れます。</p>
+          {% else %}
           <a href="{% url 'student_review' r.pk %}" class="card-btn card-btn-secondary">完了報告をする</a>
+          {% endif %}
           <a href="{% url 'student_release_request' r.pk %}" class="card-link">引き受けをキャンセルする</a>
         </div>
       {% empty %}

@@ -586,7 +586,8 @@ class CompleteRequestTests(TestCase):
         end = start + timedelta(hours=1)
         self.help_request = HelpRequest.objects.create(
             title="電球の交換をお願いしたいです", area="東京都北区", start_at=start, end_at=end,
-            status=HelpRequest.Status.ACCEPTED, helper=self.student)
+            status=HelpRequest.Status.ACCEPTED, helper=self.student,
+            checked_in_at=start)  # 完了にできるのは、開始の時刻を過ぎて到着の記録があるときだけ
         self.open_request = HelpRequest.objects.create(
             title="買い物をお願いしたいです", area="東京都北区", start_at=start, end_at=end)
         self.url = reverse("complete_request", args=[self.help_request.pk])
@@ -899,7 +900,8 @@ class StudentReportTests(TestCase):
         self.help_request = HelpRequest.objects.create(
             title="電球の交換をお願いしたいです", area="東京都北区", requester=self.senior,
             start_at=start, end_at=start + timedelta(hours=2),
-            status=HelpRequest.Status.ACCEPTED, helper=self.student)
+            status=HelpRequest.Status.ACCEPTED, helper=self.student,
+            checked_in_at=start)  # 完了にできるのは、開始の時刻を過ぎて到着の記録があるときだけ
         self.url = reverse("student_review", args=[self.help_request.pk])
         self.client.force_login(self.student)
 
@@ -1601,6 +1603,9 @@ class PersonaFeedbackTests(TestCase):
         self.assertContains(response, "flex flex-wrap gap-4")
 
     def test_引き受けた依頼の操作はボタンで次にやることが1つ目立つ(self):
+        # 「完了報告をする」は、到着して開始の時刻を過ぎてから出る
+        HelpRequest.objects.filter(pk=self.help_request.pk).update(
+            start_at=timezone.now(), checked_in_at=timezone.now())
         self.client.force_login(self.student)
         response = self.client.get(reverse("student_home"), {"tab": "accepted"})
         html = response.content.decode()
@@ -1708,13 +1713,13 @@ class ElderlyReviewTests(TestCase):
         SeniorProfile.objects.create(user=self.senior, name="佐藤一郎", area="東京都北区")
         self.student = User.objects.create_user(username="student", password="pass")
         make_student(user=self.student, name="山田太郎", university="東洋大学")
-        # 学生が来る時間になった依頼（来る前は「ありがとう」を送れない）
+        # 学生が到着して、開始の時刻を過ぎた依頼（それまでは「ありがとう」を送れない）
         start = timezone.now() - timedelta(hours=1)
         self.help_request = HelpRequest.objects.create(
             title="電球の交換をお願いしたいです", area="東京都北区",
             start_at=start, end_at=start + timedelta(hours=2),
             requester=self.senior, helper=self.student,
-            status=HelpRequest.Status.ACCEPTED)
+            status=HelpRequest.Status.ACCEPTED, checked_in_at=start)
         self.url = reverse("elderly_review", args=[self.help_request.pk])
         self.client.force_login(self.senior)
 
@@ -2080,6 +2085,7 @@ class LiveUpdateTests(TestCase):
     def test_高齢者が評価すると学生の引き受け一覧の版が変わる(self):
         self.client.force_login(self.student)
         self.client.post(reverse("accept_request", args=[self.help_request.pk]))
+        self.client.post(reverse("check_in", args=[self.help_request.pk]))
         before = self._version(self.student, "student")
         self.client.force_login(self.senior)
         self.client.post(reverse("elderly_review", args=[self.help_request.pk]), {"rating": 5})

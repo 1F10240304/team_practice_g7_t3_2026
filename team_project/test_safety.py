@@ -214,6 +214,7 @@ class CheckInOutTests(SafetyTestBase):
         self.assertContains(response, f'action="{reverse("check_in", args=[self.entrance.pk])}"')
 
     def test_到着と終了を記録できる(self):
+        HelpRequest.objects.filter(pk=self.entrance.pk).update(start_at=timezone.now())
         self.assertRedirects(self.client.post(reverse("check_in", args=[self.entrance.pk])),
                              self.active_url)
         response = self.client.post(reverse("check_out", args=[self.entrance.pk]))
@@ -254,7 +255,9 @@ class SafetyReportTests(SafetyTestBase):
     def setUp(self):
         super().setUp()
         HelpRequest.objects.filter(pk=self.entrance.pk).update(
-            helper=self.student, status=HelpRequest.Status.ACCEPTED)
+            helper=self.student, status=HelpRequest.Status.ACCEPTED,
+            # 学生が到着して、開始の時刻を過ぎている（完了報告を送れる状態）
+            start_at=timezone.now(), checked_in_at=timezone.now())
         self.url = reverse("student_review", args=[self.entrance.pk])
 
     def test_完了報告と一緒に安心チェックが保存される(self):
@@ -320,7 +323,9 @@ class FamilyReportTests(SafetyTestBase):
     def setUp(self):
         super().setUp()
         HelpRequest.objects.filter(pk=self.entrance.pk).update(
-            helper=self.student, status=HelpRequest.Status.ACCEPTED)
+            helper=self.student, status=HelpRequest.Status.ACCEPTED,
+            # 学生が到着して、開始の時刻を過ぎている（完了報告を送れる状態）
+            start_at=timezone.now(), checked_in_at=timezone.now())
         self.url = reverse("student_review", args=[self.entrance.pk])
 
     def _report(self):
