@@ -32,6 +32,11 @@
             </div>
         </div>
 
+        {% if is_student and help_request.requester_id %}
+            <!-- 違和感レポートの入り口（高齢者の画面には出さない） -->
+            <div class="mb-4">{% include "_safety_report_link.html" %}</div>
+        {% endif %}
+
         <!-- メッセージの一覧（新しいメッセージは chat.js が下に足していく） -->
         <div id="chat-log" class="flex-grow space-y-3 mb-4"
              data-url="{% url 'chat_messages' help_request.pk %}" data-last-id="{{ last_id }}">

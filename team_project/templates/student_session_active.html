@@ -111,6 +111,13 @@
             {% endif %}
         </section>
 
+        <!-- 🛡️ 違和感レポート（完了報告を待たずに、いつでも送れる） -->
+        {% if help_request.requester_id %}
+        <div class="w-full mb-6">
+            {% include "_safety_report_link.html" %}
+        </div>
+        {% endif %}
+
         <!-- 💡 アプリの目玉：AIが生成した「今日のトークテーマ」 -->
         <div class="bg-white rounded-3xl p-6 shadow-md border-4 border-orange-200 w-full mb-8 relative overflow-hidden">
             <!-- ちょっとした背景の装飾 -->
@@ -155,15 +162,14 @@
             </a>
         </div>
 
-        <!-- トラブルのとき: 中断してよいことを伝え、完了報告の安心チェックで運営に知らせる -->
+        <!-- トラブルのとき: 中断してよいことを伝え、違和感レポートで運営に知らせる -->
         <details class="mt-6 w-full text-center">
             <summary class="text-gray-400 hover:text-red-500 text-sm underline font-medium transition cursor-pointer">
                 トラブルが発生した場合
             </summary>
             <p class="text-sm text-gray-600 mt-3 text-left bg-white rounded-xl p-4 border border-red-100">
                 身の危険や違和感があれば、作業の途中でもその場を離れてかまいません。<br>
-                落ち着いたら「作業完了・学びを記録する」から、安心チェックで「危険や強い違和感を感じた」を選んで運営に知らせてください（依頼した方には表示されません）。
-                {% if completion_message %}<br>{{ completion_message }}それまでに急いで知らせたいときは、上の「危険を感じたら」の連絡先を使ってください。{% endif %}
+                {% if help_request.requester_id %}落ち着いたら「<a href="{% url 'safety_report' help_request.pk %}" class="text-red-700 underline">危険や違和感を運営に知らせる</a>」から報告してください。活動の前でも途中でも送れます（依頼した方には表示されません）。{% endif %}
             </p>
         </details>
     </main>

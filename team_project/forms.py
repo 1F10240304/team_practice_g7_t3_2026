@@ -136,6 +136,14 @@ class SafetyReportForm(forms.ModelForm):
         return cleaned_data
 
 
+class IncidentReportForm(SafetyReportForm):
+    """活動の完了とは別に送る違和感レポート（気になることがあるときに使うので「問題なし」はない）"""
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["level"].choices = [
+            c for c in self.fields["level"].choices if c[0] != SafetyReport.Level.SAFE]
+
+
 # 学生証として受け付けるファイル
 _ID_CARD_EXTENSIONS = (".jpg", ".jpeg", ".png", ".heic", ".pdf")
 _ID_CARD_MAX_BYTES = 5 * 1024 * 1024
