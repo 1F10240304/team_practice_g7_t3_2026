@@ -43,12 +43,16 @@
         <form method="post" action="{% url 'review_student_id' profile.pk %}">
           {% csrf_token %}
           <input type="hidden" name="card" value="{{ profile.student_id_card.name }}">
+          <input type="hidden" name="name" value="{{ profile.name }}">
+          <input type="hidden" name="university" value="{{ profile.university }}">
           <button type="submit" name="action" value="approve" class="mypage-save">承認する</button>
         </form>
 
         <form method="post" action="{% url 'review_student_id' profile.pk %}" class="id-reject-form">
           {% csrf_token %}
           <input type="hidden" name="card" value="{{ profile.student_id_card.name }}">
+          <input type="hidden" name="name" value="{{ profile.name }}">
+          <input type="hidden" name="university" value="{{ profile.university }}">
           <label>差し戻す理由（学生に表示されます）{{ reject_form.reason }}</label>
           <button type="submit" name="action" value="reject" class="id-reject-button">差し戻す</button>
         </form>
