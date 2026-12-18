@@ -402,6 +402,8 @@ class StudentIdCardTests(SafetyTestBase):
 
     def _review(self, **data):
         data.setdefault("card", self.profile.student_id_card.name)
+        data.setdefault("name", self.profile.name)
+        data.setdefault("university", self.profile.university)
         return self.client.post(reverse("review_student_id", args=[self.profile.pk]), data, follow=True)
 
     def test_運営でなければ確認ページを使えない(self):

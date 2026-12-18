@@ -72,7 +72,7 @@
                 </dd>
                 <dt class="text-gray-500 font-bold">本人確認</dt>
                 <dd class="col-span-2 text-gray-800">
-                    {% if profile.id_verified %}学生証を運営が確認済み{% else %}確認中{% endif %}
+                    {% if profile.id_verified %}学生証を運営が確認済み{% elif profile.student_id_card and not profile.id_reject_reason %}確認中{% else %}未確認{% endif %}
                     {% if profile.training_completed_at %}／安心講習 修了（{{ profile.training_completed_at|date:"Y年n月j日" }}）{% endif %}
                 </dd>
                 <dt class="text-gray-500 font-bold">証明番号</dt>

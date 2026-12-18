@@ -132,6 +132,39 @@ def thank_message(help_request):
     }.get(help_request.completion_block, "")
 
 
+# 学生証と照らし合わせる項目。確認済みの学生がこれを変えたら、学生証の確認をやり直す
+_ID_FIELDS = ("name", "university")
+# 差し戻しと同じ扱いにする。新しい学生証が送られるまで、運営の確認待ちには出ない（前の学生証では承認できない）
+ID_RECHECK_REASON = "名前または大学・学年が変わったため、学生証の確認がやり直しになりました。"
+
+
+def id_recheck_changes(profile):
+    """profile の名前・大学を保存すると確認済みの学生証と合わなくなるとき、一緒に保存する変更（合うなら空）
+
+    必ず lock_profile() のあと、profile を保存する前に呼ぶ。
+    """
+    verified = StudentProfile.objects.filter(pk=profile.pk, id_verified=True).first()
+    if verified is None or all(
+            getattr(verified, f).strip() == getattr(profile, f).strip() for f in _ID_FIELDS):
+        return {}
+    return {"id_verified": False, "id_reject_reason": ID_RECHECK_REASON}
+
+
+def save_profile(user, form):
+    """マイページの編集を保存する。学生証の確認がやり直しになったら True
+
+    保存するのはフォームの項目だけ。全部の項目を保存すると、画面を開いているあいだに変わった
+    利用制限・学生証の承認・講習の合格を、読み込んだときの古い値に戻してしまう。
+    """
+    profile = form.instance  # 入力された内容が入っている（まだ保存していない）
+    changes = {name: form.cleaned_data[name] for name in form.fields}
+    with transaction.atomic():
+        lock_profile(user)
+        recheck = id_recheck_changes(profile) if isinstance(profile, StudentProfile) else {}
+        type(profile).objects.filter(pk=profile.pk).update(**changes, **recheck)
+    return bool(recheck)
+
+
 def can_report(user, help_request):
     """学生が、この依頼について違和感レポートを送れるか（依頼の進み具合は関係ない）
 
@@ -160,7 +193,7 @@ def save_report(help_request, reporter, target, level, note="", keep_concern=Fal
     """
     with transaction.atomic():
         # 報告を読む前に順番待ちにする。このあとの「読む → 保存 → 人数を数える」に、ほかの報告は割り込めない
-        _lock_target(target)
+        lock_profile(target)
         report, created = SafetyReport.objects.get_or_create(
             help_request=help_request, reporter=reporter,
             defaults={"target": target, "level": level, "note": note},
@@ -178,15 +211,15 @@ def save_report(help_request, reporter, target, level, note="", keep_concern=Fal
     return report
 
 
-def _lock_target(target):
-    """同じ人についての報告を1つずつ処理するために、その人のプロフィールの行をロックする
+def lock_profile(user):
+    """同じ人についての操作（報告・プロフィールの保存・引き受け）を1つずつ処理するために、プロフィールの行をロックする
 
     値を変えない UPDATE を使う。PostgreSQL ではその行が、SQLite ではデータベース全体の書き込みが、
     トランザクションの終わりまで順番待ちになる（select_for_update は SQLite では何もしない）。
-    必ずトランザクションの中で、報告を読む前に呼ぶ。
+    必ずトランザクションの中で、報告やプロフィールを読む前に呼ぶ。
     """
     for model in (SeniorProfile, StudentProfile):
-        model.objects.filter(user=target).update(is_restricted=F("is_restricted"))
+        model.objects.filter(user=user).update(is_restricted=F("is_restricted"))
 
 
 def _keep_history(report):

@@ -142,21 +142,24 @@ def accept_request(request, pk):
 
     help_request = get_object_or_404(HelpRequest, pk=pk)
     # 安心講習・学生証の確認・家の中の依頼の解禁がそろっているときだけ引き受けられる
-    block = safety.accept_block_reason(StudentProfile.objects.get(user=request.user), help_request)
+    # 募集中で時間が過ぎていないときだけ更新する。2人が同時に押しても、引き受けられるのは1人だけ
+    # 利用制限中の方の依頼は、運営が確認するまで引き受けられない（一覧に出ないのと同じ扱い）
+    with transaction.atomic():
+        # 条件を確かめてから引き受けるまでのあいだに、学生証の確認がやり直しになったり、制限されたりしないようにする
+        safety.lock_profile(request.user)
+        block = safety.accept_block_reason(StudentProfile.objects.get(user=request.user), help_request)
+        accepted = not block and HelpRequest.objects.filter(
+            pk=pk, status=HelpRequest.Status.OPEN, end_at__gt=timezone.now(),
+        ).exclude(
+            requester__seniorprofile__is_restricted=True,
+        ).update(status=HelpRequest.Status.ACCEPTED, helper=request.user,
+                 helper_released_at=None)
     if block:
         messages.info(request, safety.block_message(block))
         if block == "training":
             return redirect(reverse("student_training") + "?" + urlencode(
                 {"next": reverse("student_request_detail", args=[pk])}))
         return redirect("student_home")
-    # 募集中で時間が過ぎていないときだけ更新する。2人が同時に押しても、引き受けられるのは1人だけ
-    # 利用制限中の方の依頼は、運営が確認するまで引き受けられない（一覧に出ないのと同じ扱い）
-    accepted = HelpRequest.objects.filter(
-        pk=pk, status=HelpRequest.Status.OPEN, end_at__gt=timezone.now(),
-    ).exclude(
-        requester__seniorprofile__is_restricted=True,
-    ).update(status=HelpRequest.Status.ACCEPTED, helper=request.user,
-             helper_released_at=None)
     if not accepted:
         if _requester_restricted(help_request):
             messages.info(request, "この依頼は、現在引き受けられません。")
@@ -411,7 +414,7 @@ def _mypage(request, model, form_class, template_name, url_name):
     if request.method == "POST":
         form = form_class(request.POST, instance=profile)
         if form.is_valid():
-            form.save()
+            safety.save_profile(request.user, form)
             return redirect(url_name)
     else:
         form = form_class(instance=profile)
@@ -435,16 +438,24 @@ def student_mypage(request):
             profile = id_form.save(commit=False)
             profile.id_verified = False  # 新しい学生証は、運営がもう一度確認する
             profile.id_reject_reason = ""
-            profile.save()
+            # 学生証の項目だけを保存する（利用制限などを、読み込んだときの古い値で上書きしない）
+            profile.save(update_fields=["student_id_card", "id_verified", "id_reject_reason"])
             messages.success(request, "学生証を受け付けました。運営の確認が終わるまでお待ちください。")
             return redirect("student_mypage")
+        profile.refresh_from_db()  # 受け付けなかったファイルを、登録済みのように表示しない
         form = StudentProfileForm(instance=profile)
     else:
         id_form = StudentIdCardForm(instance=profile)
         form = StudentProfileForm(request.POST or None, instance=profile)
         if request.method == "POST" and form.is_valid():
-            form.save()
+            if safety.save_profile(request.user, form):
+                messages.warning(request, (
+                    "プロフィールを保存しました。名前または大学・学年が変わったため、学生証の確認がやり直しになりました。"
+                    "学生証をもう一度送ってください。運営の確認が終わるまで、新しい依頼は引き受けられません。"
+                    "すでに引き受けた依頼は、そのまま続けられます。"))
             return redirect("student_mypage")
+        if request.method == "POST":
+            profile.refresh_from_db()  # 保存していない名前を、確認済みのように表示しない
 
     return render(request, "student_mypage.html", {
         "profile": profile, "form": form, "id_form": id_form,
@@ -499,12 +510,14 @@ def review_student_id(request, pk):
         done = f"{profile.name} さんの学生証を差し戻しました。"
 
     # 画面を開いたあとに差し替えられた画像や、ほかの運営が確認し終えたものは変更しない
+    # 画面に出ていた名前・大学が変わっていたときも、学生証と見くらべ直してもらう
     updated = _waiting_student_ids().filter(
-        pk=pk, student_id_card=request.POST.get("card", "")).update(**changes)
+        pk=pk, student_id_card=request.POST.get("card", ""), name=request.POST.get("name", ""),
+        university=request.POST.get("university", "")).update(**changes)
     if updated:
         messages.success(request, done)
     else:
-        messages.error(request, "学生証が差し替えられたか、すでに確認が終わっています。もう一度ご確認ください。")
+        messages.error(request, "学生証が差し替えられたか、名前・大学が変わったか、すでに確認が終わっています。もう一度ご確認ください。")
     return redirect("staff_student_ids")
 
 

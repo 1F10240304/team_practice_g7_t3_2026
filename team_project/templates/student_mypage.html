@@ -41,7 +41,7 @@
 
     {% if messages %}
       {% for message in messages %}
-        <p class="mypage-message">{{ message }}</p>
+        <p class="{% if message.tags == 'warning' %}mypage-warning{% else %}mypage-message{% endif %}">{{ message }}</p>
       {% endfor %}
     {% endif %}
 
@@ -79,6 +79,7 @@
 
     <section class="mypage-card">
       <h3>プロフィールを編集</h3>
+      <p class="mypage-warning">学生証の確認が終わったあとに<b>名前または大学・学年</b>を変えて保存すると、確認がやり直しになります。学生証をもう一度送り、運営の確認が終わるまで、新しい依頼は引き受けられません。自己紹介・できることは、いつでも変えられます。</p>
       <form method="post" class="mypage-form">
         {% csrf_token %}
         {{ form.as_p }}

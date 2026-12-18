@@ -1,9 +1,12 @@
+from django import forms
 from django.contrib import admin
+from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html
 from django.utils.text import Truncator
 
+from . import safety
 from .models import ChatMessage, HelpRequest, Review, SafetyReport, SeniorProfile, StudentProfile
 
 
@@ -39,12 +42,37 @@ class HelpRequestAdmin(admin.ModelAdmin):
         return obj.needs_safety_check
 
 
+class StudentProfileAdminForm(forms.ModelForm):
+    def clean_id_verified(self):
+        """承認は「学生証の確認」の画面だけで行う（ここでは取り消しだけできる）
+
+        開いたままの古い編集画面を保存して、取り消された承認が元に戻るのを防ぐ。
+        """
+        verified = self.cleaned_data["id_verified"]
+        if verified and self.instance.pk and not self.instance.id_verified:
+            raise forms.ValidationError(
+                "承認は「学生証の確認」の画面で行ってください。この画面を開いたあとに確認がやり直しになった場合は、開き直してください。")
+        return verified
+
+
 @admin.register(StudentProfile)
 class StudentProfileAdmin(admin.ModelAdmin):
     list_display = ["name", "university", "user", "training_completed_at", "id_card_link",
                     "id_verified", "is_restricted"]
     list_filter = ["id_verified", "is_restricted"]
-    actions = ["verify_id", "lift_restriction"]
+    actions = ["open_id_review", "lift_restriction"]
+    form = StudentProfileAdminForm
+    readonly_fields = ["id_reject_reason"]
+
+    def save_model(self, request, obj, form, change):
+        """変えた項目だけを保存する。名前・大学を変えたら、マイページと同じように学生証の確認をやり直す"""
+        if not change:
+            return super().save_model(request, obj, form, change)
+        safety.lock_profile(form.initial["user"])
+        recheck = safety.id_recheck_changes(obj)
+        for name, value in recheck.items():
+            setattr(obj, name, value)
+        obj.save(update_fields={*form.changed_data, *recheck})
 
     @admin.display(description="学生証")
     def id_card_link(self, obj):
@@ -53,9 +81,10 @@ class StudentProfileAdmin(admin.ModelAdmin):
         return format_html('<a href="{}" target="_blank">見る</a>',
                            reverse("student_id_card", args=[obj.pk]))
 
-    @admin.action(description="学生証を確認済みにする")
-    def verify_id(self, request, queryset):
-        queryset.exclude(student_id_card="").update(id_verified=True, id_reject_reason="")
+    @admin.action(description="学生証を確認する（確認の画面を開く）")
+    def open_id_review(self, request, queryset):
+        # 一覧からまとめて承認すると、表示したあとに変わった名前や学生証まで承認してしまう
+        return redirect("staff_student_ids")
 
     @admin.action(description="利用制限を解除する")
     def lift_restriction(self, request, queryset):

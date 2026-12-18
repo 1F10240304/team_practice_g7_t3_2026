@@ -160,6 +160,13 @@
     padding: 10px 14px;
     font-weight: bold;
 }
+.mypage-warning {
+    background-color: #fffbeb;
+    border: 1px solid #fcd34d;
+    color: #92400e;
+    border-radius: 10px;
+    padding: 10px 14px;
+}
 .mypage-error {
     color: #dc2626;
     font-weight: bold;
